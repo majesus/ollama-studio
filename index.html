@@ -367,6 +367,14 @@ svg.i.fill{fill:currentColor;stroke:none}
 
 /* ===== v3.2: slides nuevas, prompt completo en modal, explicación llana ===== */
 .modal.top{z-index:175}
+.pkg h3{font:900 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--red);margin:16px 0 6px}
+.pkg h3:first-child{margin-top:0}
+.pkg p,.pkg li{font-size:15px;line-height:1.5;margin:0 0 6px}
+.pkg ul{margin:0;padding-left:20px}
+.pkg dl{display:grid;grid-template-columns:minmax(150px,max-content) 1fr;gap:6px 14px;margin:0}
+.pkg dt{font:700 13px var(--mono)}.pkg dd{margin:0;font-size:14px;line-height:1.4}
+.pkg pre{margin:0}
+@media (max-width:760px){.pkg dl{grid-template-columns:1fr}}
 .sl-gap{margin-top:clamp(18px,2.6vw,34px)}
 .sl-k.sl-gap{margin-top:clamp(22px,3vw,40px)}
 .sl-bars{display:grid;gap:7px;max-width:640px;margin:6px 0 4px}
@@ -780,6 +788,14 @@ svg.i.fill{fill:currentColor;stroke:none}
     <div class="mb" style="padding:18px"><div class="sl-pp big" id="pm-parts"></div>
       <p class="hint">En el Studio, el rol, las opciones y el formato los añade el script a partir de tu tarea; aquí ves el prompt completo para entender cómo se construye.</p></div>
     <div class="row" style="padding:12px 18px;border-top:1px solid var(--g300)"><button type="button" class="btn red" id="pm-use"><svg class="i"><use href="#i-play"/></svg>Usar en el script</button><button type="button" class="btn" id="pm-copy"><svg class="i"><use href="#i-copy"/></svg>Copiar prompt</button><button type="button" class="btn" id="pm-close">Cerrar</button></div>
+  </div>
+</div>
+
+<div class="modal top" id="m-pkg" role="dialog" aria-modal="true" aria-labelledby="pkg-title">
+  <div class="mp" style="width:min(820px,100%);height:auto;margin:auto;max-height:100%">
+    <div class="mh"><div><div class="kk" id="pkg-kk"></div><h2 id="pkg-title"></h2></div><button type="button" class="x" id="pkg-x" aria-label="Cerrar guía"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="mb" style="padding:18px" id="pkg-body"></div>
+    <div class="row" style="padding:12px 18px;border-top:1px solid var(--g300)"><a class="btn" id="pkg-doc" target="_blank" rel="noopener noreferrer">Documentación oficial</a><button type="button" class="btn" id="pkg-close">Cerrar</button></div>
   </div>
 </div>
 
@@ -1927,6 +1943,10 @@ packageVersion("mall")</pre>
       <tr><td><b>tidyllm</b></td><td>Tuberías: mensaje → <code>chat()</code> → respuesta</td><td>Encadenas pasos y quieres sintaxis tidyverse</td><td>Este script procesa uno a uno</td></tr>
       <tr><td><b>ollamar</b></td><td>Cliente básico de Ollama</td><td>Listar modelos, comprobar conexión</td><td>Lo usa el inventario</td></tr>
     </table>
+    <div class="sl-row" style="margin-top:14px"><span class="sl-k" style="margin:0 6px 0 0">Guía básica</span>
+      <button type="button" class="btn sm" data-pkg="mall">mall</button>
+      <button type="button" class="btn sm" data-pkg="ellmer">ellmer</button>
+      <button type="button" class="btn sm" data-pkg="tidyllm">tidyllm</button></div>
     <p class="sl-note">Versiones de referencia del material de origen; no se certifica aquí una prueba completa de inferencia: mall 0.2.0 · ellmer 0.5.0 · tidyllm 0.7.1 · ollamar 1.2.2.</p>` },
 
   { step: 'Paso 6 · Conectar', theme: 'dark', title: 'Conectar R con Ollama',
@@ -2152,7 +2172,33 @@ const PROMPT_EX = {
     ['LÍMITE', 'Una sola palabra.']] }
 };
 
-if (typeof module !== 'undefined') module.exports = { SLIDES, PROMPT_EX };
+const PKG = {
+  mall: {
+    t: 'mall', kk: 'Guía básica · paquete de R', url: 'https://mlverse.github.io/mall/',
+    que: 'Aplica un modelo de lenguaje <strong>fila por fila</strong> a una columna de texto de tu tabla y devuelve el resultado como una columna nueva. Se integra con las tuberías de <code>dplyr</code>. No necesitas entrenar nada: aprovecha lo que el modelo ya sabe.',
+    fn: [['llm_classify()', 'asigna cada texto a una de tus categorías'], ['llm_extract()', 'extrae el dato que describas (p. ej., el método)'], ['llm_sentiment()', 'positivo, negativo o neutral'], ['llm_summarize()', 'resume con un máximo de palabras'], ['llm_translate()', 'traduce al idioma indicado'], ['llm_verify()', 'comprueba si una afirmación es cierta según el texto'], ['llm_custom()', 'ejecuta un prompt propio'], ['llm_vec_*()', 'versiones para vectores, útiles para probar un prompt con un solo texto']],
+    code: 'library(mall)\nllm_use("ollama", "llama3.2", seed = 100, temperature = 0)\n\ncorpus |>\n  llm_classify(abstract, labels = c("empirico", "teorico", "revision"))',
+    cuando: 'Quieres resultados en columnas con muy pocas líneas de código y una tarea estándar.',
+    ojo: ['La respuesta debe coincidir con una de tus etiquetas; si no, obtendrás <code>NA</code>. Usa etiquetas cortas, en minúsculas y sin tildes.', 'Las predicciones no son infalibles y el coste es tiempo de cómputo: prueba primero con pocas filas y revisa una muestra a mano.']
+  },
+  ellmer: {
+    t: 'ellmer', kk: 'Guía básica · paquete de R', url: 'https://ellmer.tidyverse.org/',
+    que: 'Interfaz de R para conversar con modelos de lenguaje de muchos proveedores (entre ellos <strong>Ollama</strong>, que se ejecuta en tu equipo). Ofrece respuesta en streaming, llamadas a funciones (<em>tools</em>) y <strong>extracción de datos estructurados</strong>. Lo mantiene el equipo del tidyverse.',
+    fn: [['chat_ollama()', 'crea la conexión con un modelo local'], ['$chat()', 'envía un mensaje; el objeto de chat conserva el historial'], ['type_object(), type_enum()…', 'describen el esquema de la respuesta (campos y valores permitidos)'], ['parallel_chat_structured()', 'procesa muchos textos en paralelo y devuelve una tabla']],
+    code: 'library(ellmer)\nchat <- chat_ollama(model = "llama3.2")\nchat$chat("Resume en una frase qué es un análisis bibliométrico.")',
+    cuando: 'Necesitas que la salida respete un esquema (por ejemplo, categorías permitidas) o quieres controlar la conversación con más detalle.',
+    ojo: ['Hay más líneas de código que en mall.', 'El chat guarda el historial: para procesar muchos artículos independientes conviene hacerlo con las funciones <code>parallel_chat_*()</code> (el script del Studio lo hace así), no con un único chat que acumula mensajes.', 'Comprueba también el acierto: un formato válido no garantiza una respuesta correcta.']
+  },
+  tidyllm: {
+    t: 'tidyllm', kk: 'Guía básica · paquete de R', url: 'https://github.com/edubruell/tidyllm',
+    que: 'Interfaz unificada para varios proveedores de modelos de lenguaje, en la nube y locales (entre ellos Ollama), con estilo de <strong>tuberías</strong> (<code>|></code>). Construyes un mensaje, lo envías a un proveedor y recuperas la respuesta; cada paso devuelve un objeto nuevo, sin efectos secundarios.',
+    fn: [['llm_message()', 'crea el mensaje (y permite adjuntar imágenes con <code>.media</code>)'], ['chat()', 'envía la conversación a un proveedor'], ['ollama()', 'indica que el proveedor es un modelo local de Ollama'], ['get_reply()', 'extrae el texto de la respuesta']],
+    code: 'library(tidyllm)\nllm_message("Resume en una frase qué es un análisis bibliométrico.") |>\n  chat(ollama(.model = "llama3.2")) |>\n  get_reply()',
+    cuando: 'Encadenas pasos (por ejemplo, continuar una conversación con otro modelo) y prefieres la sintaxis del tidyverse.',
+    ojo: ['El script del Studio usa la variante <code>ollama_chat()</code> y procesa los artículos uno a uno.', 'Si cambias de proveedor en la nube necesitarás una clave de API; con Ollama local no.']
+  }
+};
+if (typeof module !== 'undefined') module.exports = { SLIDES, PROMPT_EX, PKG };
 
 ;
 /* ============================================================================
@@ -2706,6 +2752,11 @@ if (typeof module !== 'undefined') module.exports = { FAQ, GLOSSARY };
   }
   document.addEventListener('keydown', e => {
     if (!openId) return;
+    if (pkgOpen()) {
+      if (e.key === 'Escape') { e.preventDefault(); closePkg(); return; }
+      if (e.key === 'Tab') { const f = $$('button,a[href]', $('#m-pkg')).filter(x => !x.disabled); if (!f.length) return; const a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
+      return;
+    }
     if (promptOpen()) {
       if (e.key === 'Escape') { e.preventDefault(); closePrompt(); return; }
       if (e.key === 'Tab') { const f = $('button', $('#m-prompt')).filter(x => !x.disabled); if (!f.length) return; const a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
@@ -2810,6 +2861,22 @@ if (typeof module !== 'undefined') module.exports = { FAQ, GLOSSARY };
   function closePrompt() { $('#m-prompt').classList.remove('open'); pmKey = null; const b = document.querySelector('[data-pm]'); }
   const promptOpen = () => $('#m-prompt').classList.contains('open');
 
+  /* ---------- guía básica de paquetes (modal sobre las slides) ---------- */
+  function openPkg(k) {
+    const d = PKG[k]; if (!d) return;
+    $('#pkg-kk').textContent = d.kk; $('#pkg-title').textContent = d.t; $('#pkg-doc').href = d.url;
+    $('#pkg-body').innerHTML = '<div class="pkg">'
+      + '<h3>Qué es</h3><p>' + d.que + '</p>'
+      + '<h3>Funciones que debes conocer</h3><dl>' + d.fn.map(f => '<dt>' + esc(f[0]) + '</dt><dd>' + f[1] + '</dd>').join('') + '</dl>'
+      + '<h3>Ejemplo mínimo con Ollama</h3><pre class="sl-code">' + esc(d.code) + '</pre>'
+      + '<h3>Úsalo cuando…</h3><p>' + d.cuando + '</p>'
+      + '<h3>Ojo</h3><ul>' + d.ojo.map(o => '<li>' + o + '</li>').join('') + '</ul>'
+      + '<p class="hint" style="margin-top:12px">Resumen orientativo a partir de la documentación oficial; consúltala para ver las opciones completas y los cambios entre versiones.</p></div>';
+    $('#m-pkg').classList.add('open'); $('#pkg-body').scrollTop = 0; setTimeout(() => $('#pkg-close').focus(), 30);
+  }
+  function closePkg() { $('#m-pkg').classList.remove('open'); }
+  const pkgOpen = () => $('#m-pkg').classList.contains('open');
+
   /* ---------- navegación por pasos ---------- */
   function setupStepNav() {
     $$('.stepper button').forEach(b => b.addEventListener('click', () => {
@@ -2837,9 +2904,12 @@ if (typeof module !== 'undefined') module.exports = { FAQ, GLOSSARY };
       if ((el = t.closest('[data-copy-id]'))) return copyText(document.getElementById(el.dataset.copyId).textContent, el.dataset.copyLabel);
       if ((el = t.closest('[data-cat]'))) { cat.c = el.dataset.cat; renderCatSide(); renderCatList(); $('#cat-list').scrollTop = 0; return; }
       if ((el = t.closest('[data-pm]'))) return openPrompt(el.dataset.pm);
+      if ((el = t.closest('[data-pkg]'))) return openPkg(el.dataset.pkg);
       if ((el = t.closest('[data-use]'))) { setTask(el.dataset.use); closeModal(); setTimeout(() => document.getElementById('panel-step-3').scrollIntoView({ behavior: 'smooth' }), 60); return toast('Tarea cargada: ' + task.title); }
       if ((el = t.closest('[data-cp]'))) return copyText(promptText(entryById(el.dataset.cp)), 'Prompt');
     });
+    $('#pkg-x').addEventListener('click', closePkg); $('#pkg-close').addEventListener('click', closePkg);
+    $('#m-pkg').addEventListener('click', e => { if (e.target.id === 'm-pkg') { e.stopPropagation(); closePkg(); } });
     $('#pm-x').addEventListener('click', closePrompt); $('#pm-close').addEventListener('click', closePrompt);
     $('#m-prompt').addEventListener('click', e => { if (e.target.id === 'm-prompt') closePrompt(); });
     $('#pm-copy').addEventListener('click', () => pmKey && copyText(pmText(pmKey), 'Prompt'));
