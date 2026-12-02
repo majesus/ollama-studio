@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión 1.2, diciembre de 2026)
+BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión 1.2.1, diciembre de 2026)
 Ejercicios de «BibliometR.LLM Studio»: https://majesus.github.io/ollama-studio/
 
 Qué hace
@@ -57,7 +57,18 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.2"
+VERSION = "1.2.1"
+FECHA_VERSION = "2 de diciembre de 2026"
+URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
+
+
+def huella_archivo():
+    """Huella SHA-256 (12 primeros caracteres) del archivo que se está ejecutando."""
+    try:
+        import hashlib
+        return hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+    except Exception:
+        return "desconocida"
 HOST = "127.0.0.1"
 PUERTOS = list(range(8765, 8776))
 DIR_SCRIPT = Path(__file__).resolve().parent
@@ -1666,7 +1677,7 @@ class Manejador(BaseHTTPRequestHandler):
         if not self._host_valido():
             return self._enviar(403, {"error": "Acceso no permitido."})
         if self.path in ("/", "/index.html"):
-            html = PAGINA.replace("__TOKEN__", TOKEN).replace("__VERSION__", VERSION)
+            html = PAGINA.replace("__TOKEN__", TOKEN).replace("__VERSION__", VERSION).replace("__FECHA__", FECHA_VERSION).replace("__HUELLA__", huella_archivo()[:12])
             return self._enviar(200, html.encode("utf-8"), "text/html; charset=utf-8")
         if self.path == "/favicon.ico":
             return self._enviar(204, b"", "image/x-icon")
@@ -1695,7 +1706,7 @@ class Manejador(BaseHTTPRequestHandler):
             return {"carpeta": str(ESTADO["carpeta"] or ""), "proveedor": ESTADO["proveedor"],
                     "url": ESTADO["url"], "modelo": ESTADO["modelo"], "proveedores": PROVEEDORES,
                     "archivos": listar_archivos(), "contexto": str(ESTADO["contexto"] or ""), "salida": str(ESTADO["salida"] or ""),
-                    "archivos_contexto": listar_archivos(ESTADO["contexto"]), "ajustes": ESTADO["ajustes"], "version": VERSION, "python": sys.version.split()[0],
+                    "archivos_contexto": listar_archivos(ESTADO["contexto"]), "ajustes": ESTADO["ajustes"], "version": VERSION, "fecha": FECHA_VERSION, "huella": huella_archivo(), "archivo": str(Path(__file__).resolve()), "url_version": URL_VERSION, "python": sys.version.split()[0],
                     "dir_script": str(DIR_SCRIPT), "ext_lectura": sorted(EXT_LECTURA)}
         if ruta == "/api/detectar":
             return {"encontrados": detectar()}
@@ -1827,7 +1838,7 @@ header{background:#fff;border-bottom:1px solid var(--ink);display:flex;align-ite
 .logo{width:30px;height:30px;background:var(--red);color:#fff;display:grid;place-items:center;font-weight:900}
 .brand small{display:block;font:900 10px var(--mono);letter-spacing:.14em;color:var(--g500);text-transform:uppercase}
 .brand b{font:900 19px var(--sans);text-transform:uppercase}
-.est{display:flex;flex-wrap:wrap;flex:1}
+.est{display:flex;flex-wrap:wrap;flex:1}.est .ver{margin-left:auto;border-right:0;font-size:12px}.est .ver b{font:900 12px var(--mono);text-transform:uppercase;letter-spacing:.06em}
 .est div{padding:10px 18px;border-right:1px solid var(--g300);font-size:14px;display:flex;gap:8px;align-items:center;min-width:0}
 .est div span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
 .dot{width:12px;height:12px;border-radius:50%;background:var(--g300);flex:none}.dot.ok{background:var(--ok)}.dot.no{background:var(--red)}
@@ -1930,8 +1941,10 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <div class="est">
     <div title="Modelo"><i class="dot" id="d-mod"></i><span id="s-mod">Modelo: sin elegir</span></div>
     <div title="Carpeta"><i class="dot" id="d-car"></i><span id="s-car">Carpeta: sin elegir</span></div>
+    <div class="ver" title="Versión del archivo que se está ejecutando. Si no coincide con la de la web, descarga de nuevo el asistente."><b id="v-num">Versión __VERSION__</b><span id="v-fecha">· __FECHA__ · huella __HUELLA__</span><button type="button" class="btn sm" id="v-buscar">Buscar versión nueva</button></div>
   </div>
 </header>
+<div id="v-aviso" style="max-width:1400px;margin:0 auto"></div>
 <div class="barra" id="barra" hidden><span class="l2">Carpeta de trabajo</span><code id="b-ruta-txt"></code>
   <button class="btn sm" id="b-abrir" type="button">Abrir carpeta</button><button class="btn sm" id="b-copiar" type="button">Copiar ruta</button>
   <span class="hint" id="b-extra"></span></div>
@@ -2172,6 +2185,23 @@ async function api(ruta, datos) {
   if (j.error) throw new Error(j.error);
   return j;
 }
+async function buscarVersion() {
+  const el = "#v-aviso";
+  aviso(el, "", "");
+  try {
+    const r = await fetch(E.url_version + "?t=" + Date.now(), {cache: "no-store"});
+    const w = await r.json();
+    if (w.version === E.version && w.sha256 === E.huella) {
+      aviso(el, "ok", `✓ Tienes la <b>última versión</b> (${esc(E.version)}, ${esc(E.fecha)}).`);
+    } else if (w.version === E.version) {
+      aviso(el, "warn", `La versión (${esc(E.version)}) coincide con la de la web, pero la <b>huella</b> del archivo es distinta: puede estar modificado o ser una copia incompleta. Descárgalo de nuevo.`);
+    } else {
+      aviso(el, "warn", `Hay una versión <b>más reciente</b>: ${esc(w.version)} (${esc(w.fecha_texto || w.fecha)}). Tú ejecutas la ${esc(E.version)}. Descarga de nuevo <code>asistente_carpeta.py</code> desde la web, <b>borra el archivo antiguo</b> (también los llamados <code>asistente_carpeta (1).py</code>) y ábrelo otra vez. Archivo en uso: <code>${esc(E.archivo)}</code>`);
+    }
+  } catch (e) {
+    aviso(el, "warn", "No he podido consultar la web (¿sin conexión?). No se ha enviado ningún dato. Compara a mano: la versión y la huella de arriba deben coincidir con las que indica la guía en la web.");
+  }
+}
 function aviso(el, tipo, html) { $(el).innerHTML = html ? `<div class="note ${tipo}">${html}</div>` : ""; }
 function ocupado(btn, st, on, txt) {
   $(btn).disabled = on;
@@ -2190,6 +2220,7 @@ function dialogo(titulo, cuerpo, botones, valor) {
 /* ---------- estado ---------- */
 async function estado() {
   E = await api("/api/estado");
+  { const vf = $("#v-fecha"); if (vf) vf.textContent = "· " + E.fecha + " · huella " + E.huella.slice(0, 12); const vb = $("#v-buscar"); if (vb) vb.onclick = buscarVersion; }
   $("#dir-script").textContent = E.dir_script;
   if (!$("#prov").options.length) {
     $("#prov").innerHTML = Object.entries(E.proveedores).map(([k, p]) => `<option value="${k}">${esc(p.nombre)}</option>`).join("");
@@ -2842,6 +2873,11 @@ def main():
     linea = "=" * 66
     print(linea)
     print(f"  BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión {VERSION}, Python {sys.version.split()[0]})")
+    print(linea)
+    print(f"  Versión {VERSION} · {FECHA_VERSION} · huella {huella_archivo()[:12]}")
+    print(f"  Archivo en uso: {Path(__file__).resolve()}")
+    print("  Si esta versión no coincide con la de la web, descarga el asistente de nuevo")
+    print("  y borra el archivo antiguo (también «asistente_carpeta (1).py»).")
     print(linea)
     print(f"  Abre en el navegador:  {direccion}")
     print("  (Se abrirá solo en unos segundos.)")
