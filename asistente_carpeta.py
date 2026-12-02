@@ -59,7 +59,7 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.5"
+VERSION = "1.5.1"
 FECHA_VERSION = "2 de diciembre de 2026"
 URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
 
@@ -1283,6 +1283,9 @@ def error_legible(exc, url, modelo=""):
                     "lista (en Ollama se descarga con: ollama pull NOMBRE).")
         if exc.code in (401, 403):
             return "El servidor del modelo ha rechazado la conexión (401/403). Revisa la clave o los permisos del servidor."
+        if "does not support chat" in d or "not support chat" in d or "does not support generate" in d or "embedding" in d and exc.code == 400:
+            return (f"El modelo «{modelo or 'elegido'}» no sirve para conversar: es un modelo de otro tipo (por ejemplo, de embeddings, "
+                    "que convierte textos en números para buscar). Elige un modelo de chat como qwen2.5:7b, llama3.1:8b o gemma3.")
         return f"El servidor del modelo respondió con un error {exc.code}. {detalle[:300]}"
     if isinstance(exc, (socket.timeout, TimeoutError)) or "timed out" in str(exc):
         return ("El modelo tarda demasiado. Prueba con un modelo más pequeño (por ejemplo, llama3.2:3b) "
@@ -1292,20 +1295,57 @@ def error_legible(exc, url, modelo=""):
             "configuración de Local AI. Detalle técnico: " + str(exc)[:160])
 
 
+# Modelos que no sirven para conversar (embeddings, reranking): se reconocen por el nombre y, en Ollama, por las
+# capacidades que informa el propio servidor (/api/show).
+RE_NO_CHAT = re.compile(r"(^|[/:_.-])(bge|nomic-embed|mxbai-embed|snowflake-arctic-embed|arctic-embed|all-minilm|minilm|gte|e5|"
+                        r"granite-embedding|paraphrase-multilingual)([/:_.-]|$)|embed|rerank", re.I)
+
+
+def es_modelo_chat(nombre):
+    return not RE_NO_CHAT.search(str(nombre or ""))
+
+
+def _capacidades_ollama(base, nombre, timeout=2):
+    """Capacidades que informa Ollama (lista de textos) o None si el servidor no las expone."""
+    try:
+        d = peticion(base + "/api/show", {"model": nombre}, timeout=timeout)
+        c = d.get("capabilities")
+        return [str(x).lower() for x in c] if isinstance(c, list) and c else None
+    except Exception:
+        return None
+
+
+def filtrar_modelos_chat(url, ids):
+    """Devuelve (aptos, excluidos). Excluye por nombre y, si el servidor lo informa, por capacidades."""
+    aptos = [m for m in ids if es_modelo_chat(m)]
+    excl = [m for m in ids if m not in aptos]
+    if aptos and len(aptos) <= 40:
+        base = url[:-3] if url.endswith("/v1") else url
+        try:
+            with ThreadPoolExecutor(max_workers=6) as ex:
+                caps = list(ex.map(lambda m: _capacidades_ollama(base, m), aptos))
+            for m, c in zip(list(aptos), caps):
+                if c is not None and "completion" not in c and "chat" not in c:
+                    aptos.remove(m); excl.append(m)
+        except Exception:
+            pass
+    return aptos, sorted(excl)
+
+
 def ver_modelos(url, timeout=6):
     url = normalizar_url(url)
     try:
         datos = peticion(url + "/models", timeout=timeout, clave=ESTADO["clave"])
         ids = [m.get("id") for m in datos.get("data", []) if m.get("id")]
-        return {"ok": True, "url": url, "modelos": sorted(ids)}
     except Exception as e1:  # Ollama antiguo: probamos su API nativa
         try:
             base = url[:-3] if url.endswith("/v1") else url
             datos = peticion(base + "/api/tags", timeout=timeout)
             ids = [m.get("name") for m in datos.get("models", []) if m.get("name")]
-            return {"ok": True, "url": url, "modelos": sorted(ids)}
         except Exception:
             return {"ok": False, "url": url, "error": error_legible(e1, url)}
+    aptos, excl = filtrar_modelos_chat(url, ids)
+    return {"ok": True, "url": url, "modelos": sorted(aptos), "excluidos": excl}
 
 
 # Puertos en los que suelen escuchar los programas de modelos locales: (puerto, clave de proveedor).
@@ -2960,13 +3000,13 @@ h2{font:900 17px var(--sans);text-transform:uppercase;margin:26px 0 8px}
 .note{border-left:5px solid var(--red);background:rgba(255,46,0,.07);padding:12px 14px;margin:12px 0;font-size:15px}
 .integ{max-width:1400px;margin:18px auto 28px;padding:12px 18px;border-top:3px solid var(--ink,#111);font-size:13.5px;line-height:1.5;color:#444}.integ p{margin:0}.integ a{color:inherit;font-weight:700}
 .pasos{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}.pasos .p{border:2px solid var(--g300);color:var(--g500);padding:5px 10px;font-size:13px;font-weight:700;background:var(--white)}.pasos .p.hecho{border-color:var(--ok);color:var(--ok)}.pasos .p.aqui{border-color:var(--red);color:var(--ink)}.fuente{border:2px solid var(--ink);background:var(--white);padding:10px 14px;margin:10px 0}.fuente legend{font-weight:700;font-size:13px;padding:0 6px}.fuente label{display:block;padding:6px 0;cursor:pointer}.fuente code{font-size:13px}.fuente .sel{background:rgba(30,122,70,.09)}
-.cmpgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}@media(max-width:860px){.cmpgrid{grid-template-columns:1fr}}
-.cmpcol{border:2px solid var(--ink);background:#fff;padding:8px 12px;min-width:0}.cmpgrid.un{grid-template-columns:1fr}.cmpcol table{font-size:13px}.cmpcol td,.cmpcol th{padding:6px 8px}.cmpcol h4{margin:0 0 4px}.cmpcol .tw{max-height:420px;overflow:auto}
+.cmpgrid{display:grid;grid-template-columns:1fr;gap:12px;margin:10px 0}.cmpgrid.lado{grid-template-columns:1fr 1fr}@media(max-width:860px){.cmpgrid.lado{grid-template-columns:1fr}}
+.cmpcol{border:2px solid var(--ink);background:#fff;padding:8px 12px;min-width:0}.row.fld{align-items:flex-end}.fld label{display:flex;flex-direction:column;gap:4px;min-width:200px;flex:1 1 200px}.fld select{width:100%}.fld .btn.sm{min-height:42px}.cmp .seg{display:inline-flex}.cmpcol table{font-size:13px}.cmpcol td,.cmpcol th{padding:6px 8px}.cmpcol h4{margin:0 0 4px}.cmpcol .tw{max-height:420px;overflow:auto}
 td.dif{background:#fff3c4;outline:2px solid var(--warn);outline-offset:-2px}fieldset.pref{border:2px solid var(--g300);padding:8px 12px;margin:10px 0}fieldset.pref label{display:block;margin:4px 0}
 .chatc.traza{background:var(--g100)}
 .chatc{border:2px solid var(--ink);background:var(--white);padding:12px 16px;margin:16px 0}.chatc h3{margin:0 0 4px}
 .cb{padding:8px 12px;margin:6px 0;max-width:92%;border-left:4px solid var(--g300);background:var(--g100);white-space:pre-wrap}.cb.u{border-color:var(--red);margin-left:auto;background:#fff;border:2px solid var(--red)}
-.cb.s{border-color:var(--warn);font-size:14px;color:var(--g700)}.cprop{border:2px dashed var(--ok);padding:10px 14px;margin:10px 0;background:rgba(30,122,70,.06)}
+.cb .out.md{background:none;border:0;padding:0;max-height:none;overflow:visible;font-size:inherit}.cb{overflow-wrap:anywhere}.cb.s{border-color:var(--warn);font-size:14px;color:var(--g700)}.cprop{border:2px dashed var(--ok);padding:10px 14px;margin:10px 0;background:rgba(30,122,70,.06)}
 .cprop ul{margin:6px 0;padding-left:20px;font-size:14px}.mem{font-size:13px;color:var(--g500);margin:6px 0}.mem.alta{color:var(--warn);font-weight:700}
 .vacio{border-left:5px solid var(--warn);background:rgba(180,83,9,.09);padding:12px 14px;margin:0;font-size:15px}.vacio .row{margin-top:8px}
 .note.ok{border-color:var(--ok);background:rgba(30,122,70,.09)}.note.warn{border-color:var(--warn);background:rgba(180,83,9,.09)}
@@ -3035,11 +3075,11 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 .tag{display:inline-block;font:700 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;border:1px solid var(--ink);padding:2px 7px;margin-right:5px;background:#fff}
 .tag.red{background:var(--red);border-color:var(--red);color:#fff}
 .tag.ok{background:rgba(30,122,70,.12);border-color:var(--ok);color:var(--ok)}.tag.pro{background:rgba(180,83,9,.12);border-color:var(--warn);color:var(--warn)}
-.out.md{white-space:normal;line-height:1.5}.out.md>:first-child{margin-top:0}.out.md h3,.out.md h4,.out.md h5,.out.md h6{font:900 15px var(--sans);margin:14px 0 6px;text-transform:none}.out.md h3{font-size:17px}
+.out,.turno,.hilo,.chatc,.cb{min-width:0;max-width:100%}.out{overflow-wrap:anywhere}.out.md{white-space:normal;line-height:1.5}.out.md>:first-child{margin-top:0}.out.md h3,.out.md h4,.out.md h5,.out.md h6{font:900 15px var(--sans);margin:14px 0 6px;text-transform:none}.out.md h3{font-size:17px}
 .out.md p{margin:8px 0}.out.md ul,.out.md ol{margin:8px 0;padding-left:24px}.out.md code{background:rgba(0,0,0,.07);padding:1px 5px;font:13px var(--mono)}
 .out.md pre.mdcode{background:#111;color:#f2f2f2;padding:10px 12px;overflow:auto;white-space:pre;font:13px var(--mono);margin:8px 0}.out.md pre.mdcode code{background:none;padding:0}
 .out.md blockquote{border-left:4px solid var(--g300);margin:8px 0;padding:2px 12px;color:var(--g500)}.out.md hr{border:0;border-top:1px solid var(--g300);margin:12px 0}
-.mdtbl{overflow-x:auto;margin:10px 0}.mdtbl table{border-collapse:collapse;min-width:60%;font-size:14px}.mdtbl th,.mdtbl td{border:1px solid var(--g300);padding:6px 10px;text-align:left;vertical-align:top}
+.csvbox{margin:10px 0}.csvbox .mdtbl{margin:0;max-width:100%}.csvbox .csvbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:13px;color:var(--g500)}.mdtbl{overflow-x:auto;max-width:100%;margin:10px 0}.mdtbl td{overflow-wrap:anywhere;max-width:340px}.mdtbl table{border-collapse:collapse;min-width:60%;font-size:14px}.mdtbl th,.mdtbl td{border:1px solid var(--g300);padding:6px 10px;text-align:left;vertical-align:top}
 .mdtbl th{background:var(--ink);color:#fff;font:900 12px var(--mono);letter-spacing:.04em;text-transform:uppercase}.mdtbl tr:nth-child(even) td{background:rgba(0,0,0,.035)}
 .rtool{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:6px 0}.rtool .seg{display:flex;gap:0}
 .turno{margin:10px 0}.turno .aj-p{font-size:13px;margin:6px 0 4px;color:var(--g500)}.refinar{margin-top:12px;border-top:1px solid var(--g300);padding-top:8px}
@@ -3478,15 +3518,17 @@ $("#b-detect").onclick = async () => {
     aplicarServidor(f);
   } catch (e) { ocupado("#b-detect", "#detect-msg", false); aviso("#test-msg", "", esc(e.message)); }
 };
-function llenarModelos(ms) {
-  modeloOk = false;
+const esModeloChat = m => !/(^|[\/:_.-])(bge|nomic-embed|mxbai-embed|snowflake-arctic-embed|arctic-embed|all-minilm|minilm|gte|e5|granite-embedding|paraphrase-multilingual)([\/:_.-]|$)|embed|rerank/i.test(m);
+function llenarModelos(ms, excl) {
+  modeloOk = false; ms = ms.filter(esModeloChat);
+  const ex = (excl || []).filter(x => !ms.includes(x)); window.MODELOS_EXCL = ex;
   const pref = ["qwen2.5:7b", "llama3.1:8b", "qwen2.5:3b", "llama3.2:3b", "gemma3:4b", "mistral:7b"];
-  const elegido = ms.includes(E.modelo) ? E.modelo : pref.find(p => ms.includes(p)) || ms.find(m => !/embed/i.test(m)) || "";
+  const elegido = ms.includes(E.modelo) ? E.modelo : pref.find(p => ms.includes(p)) || ms[0] || "";
   $("#mod").innerHTML = ms.length ? ms.map(m => `<option${m === elegido ? " selected" : ""}>${esc(m)}</option>`).join("") : '<option value="">(no hay modelos: descarga uno)</option>';
 }
 $("#b-models").onclick = async () => {
-  try { const r = await api("/api/modelos", {url: $("#url").value}); if (!r.ok) throw new Error(r.error); $("#url").value = r.url; llenarModelos(r.modelos);
-    aviso("#test-msg", "ok", `${r.modelos.length} modelos encontrados. Elige uno y pulsa «Probar conexión».`); }
+  try { const r = await api("/api/modelos", {url: $("#url").value}); if (!r.ok) throw new Error(r.error); $("#url").value = r.url; llenarModelos(r.modelos, r.excluidos);
+    aviso("#test-msg", "ok", `${r.modelos.length} modelos de chat encontrados. Elige uno y pulsa «Probar conexión».` + (r.excluidos && r.excluidos.length ? ` Se omiten ${r.excluidos.length} que no sirven para conversar (${r.excluidos.map(esc).join(", ")}).` : "")); }
   catch (e) { aviso("#test-msg", "", esc(e.message)); }
 };
 async function probarConexion() {
@@ -3712,12 +3754,33 @@ function mdTabla(filas) {
   const td = (c, i, tag) => `<${tag}${alin[i] ? ` style="text-align:${alin[i]}"` : ""}>${mdInline(esc(c))}</${tag}>`;
   return `<div class="mdtbl"><table>${cab ? `<thead><tr>${cab.map((c, i) => td(c, i, "th")).join("")}</tr></thead>` : ""}<tbody>${cuerpo.map(f => `<tr>${mdCeldas(f).map((c, i) => td(c, i, "td")).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
+function csvFilas(lineas, sep) {
+  return lineas.map(l => { const c = []; let cur = "", q = false;
+    for (let i = 0; i < l.length; i++) { const ch = l[i];
+      if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+      else if (ch === '"' && !cur) q = true; else if (ch === sep) { c.push(cur); cur = ""; } else cur += ch; }
+    c.push(cur); return c; });
+}
+function detectarCsv(lineas, forzado) {
+  const L = lineas.filter(l => l.trim()); if (L.length < 2) return null;
+  for (const sep of forzado ? [";", "\t", ","] : [";", "\t"]) {
+    const n = f => csvFilas([f], sep)[0].length, n0 = n(L[0]);
+    if (n0 >= 3 && L.filter(f => Math.abs(n(f) - n0) <= 1).length >= Math.ceil(L.length * 0.8)) return {sep, filas: csvFilas(L, sep), texto: L.join("\n")};
+  }
+  return null;
+}
+function csvTablaHtml(c) {
+  const [cab, ...cuerpo] = c.filas;
+  return `<div class="csvbox"><div class="mdtbl"><table><thead><tr>${cab.map(x => `<th>${mdInline(esc(x))}</th>`).join("")}</tr></thead><tbody>${cuerpo.map(f => `<tr>${f.map(x => `<td>${mdInline(esc(x))}</td>`).join("")}</tr>`).join("")}</tbody></table></div><div class="csvbar"><span>Texto delimitado con «${c.sep === "\t" ? "tabulador" : c.sep}» mostrado como tabla (${cuerpo.length} filas).</span><button type="button" class="btn sm" data-csvcopy data-txt="${esc(c.texto)}">Copiar texto original</button></div></div>`;
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-csvcopy]"); if (b) copiarTexto(b.dataset.txt, b); });
 function mdHtml(src) {
   const L = String(src ?? "").replace(/\r/g, "").split("\n"), out = [], inicio = l => /^(```|\s*\||#{1,6}\s|\s*[-*+]\s+|\s*\d+[.)]\s+|>\s?|\s*([-*_])\s*(\2\s*){2,}$)/.test(l);
   let i = 0;
   while (i < L.length) {
     const l = L[i]; let m;
-    if (/^```/.test(l)) { const b = []; i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; out.push(`<pre class="mdcode"><code>${esc(b.join("\n"))}</code></pre>`); continue; }
+    if (/^```/.test(l)) { const b = [], leng = l.replace(/^```/, "").trim().toLowerCase(); i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; const c = detectarCsv(b, /^(csv|tsv|text|plain|)$/.test(leng) && leng !== ""); out.push(c ? csvTablaHtml(c) : `<pre class="mdcode"><code>${esc(b.join("\n"))}</code></pre>`); continue; }
+    if ((l.match(/;/g) || []).length >= 2 || (l.match(/\t/g) || []).length >= 2) { const b = []; let j = i; while (j < L.length && L[j].trim() && (/;/.test(L[j]) || /\t/.test(L[j]))) b.push(L[j++]); const c = detectarCsv(b, false); if (c && b.length === c.texto.split("\n").length) { out.push(csvTablaHtml(c)); i = j; continue; } }
     if (/^\s*\|/.test(l)) { const f = []; while (i < L.length && /^\s*\|/.test(L[i])) f.push(L[i++]); out.push(mdTabla(f)); continue; }
     if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { const n = Math.min(6, m[1].length + 2); out.push(`<h${n}>${mdInline(esc(m[2]))}</h${n}>`); i++; continue; }
     if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(l)) { out.push("<hr>"); i++; continue; }
@@ -3821,15 +3884,18 @@ let CMP_N = 0;
 async function modelosDisponibles() {
   let lista = [...$("#mod").options].map(o => o.value).filter(Boolean);
   try { const r = await api("/api/modelos", {url: $("#url").value}); if (r.ok && r.modelos && r.modelos.length) lista = r.modelos; } catch (e) { /* se usa la lista de Preparación */ }
-  return [...new Set(lista)].filter(m => !/embed/i.test(m));
+  return [...new Set(lista)].filter(esModeloChat);
 }
+let CMP_LADO = (() => { try { return sessionStorage.getItem("cmp_lado") === "1"; } catch (e) { return false; } })();
+const cmpVista = lado => { CMP_LADO = lado; try { sessionStorage.setItem("cmp_lado", lado ? "1" : "0"); } catch (e) { /* sin almacenamiento */ }
+  $$(".cmpgrid").forEach(g => g.classList.toggle("lado", lado)); $$("[data-cmp-vista]").forEach(b => { const on = (b.dataset.cmpVista === "lado") === lado; b.classList.toggle("dark", on); b.setAttribute("aria-pressed", on); }); };
 /* o: {titulo, instruccion, ejecutar(modelo, progreso) → {tipo:"texto", texto} | {tipo:"tabla", cols:[{k,titulo}], filas:[…], campos:[claves que produce el modelo]}} */
 function montarComparador(sel, o) {
   const cont = $(sel); if (!cont) return;
   const uid = ++CMP_N;
   cont.innerHTML = `<div class="chatc cmp"><h3>Comparar dos modelos</h3>
-    <p class="hint" style="margin-top:0">Ejecuta <b>la misma tarea una vez con cada modelo</b> (dos ejecuciones en total: tarda aproximadamente el doble que una). Verá los resultados lado a lado, con el tiempo de cada uno, y podrá marcar cuál prefiere. El resultado de arriba no se modifica.</p>
-    <div class="row"><label class="hint">Modelo A <select class="cmp-a" aria-label="Modelo A"></select></label><label class="hint">Modelo B <select class="cmp-b" aria-label="Modelo B"></select></label><button class="btn sm red" type="button" data-cmp-go>Comparar</button></div>
+    <p class="hint" style="margin-top:0">Ejecuta <b>la misma tarea una vez con cada modelo</b> (dos ejecuciones en total: tarda aproximadamente el doble que una). Verá los resultados uno encima del otro (puede cambiar a «Lado a lado»), con el tiempo de cada uno, y podrá marcar cuál prefiere. Solo se ofrecen modelos que sirven para conversar (no los de embeddings). El resultado de arriba no se modifica.</p>
+    <div class="row fld"><label class="hint">Modelo A <select class="cmp-a" aria-label="Modelo A"></select></label><label class="hint">Modelo B <select class="cmp-b" aria-label="Modelo B"></select></label><button class="btn sm red" type="button" data-cmp-go>Comparar</button></div>
     <div class="hint cmp-st" aria-live="polite"></div><div class="cmp-out"></div></div>`;
   const q = s => cont.querySelector(s), st = q(".cmp-st");
   modelosDisponibles().then(ms => {
@@ -3860,7 +3926,7 @@ function montarComparador(sel, o) {
       cuerpoA = `<div class="out md">${mdHtml(A.texto)}</div>`; cuerpoB = `<div class="out md">${mdHtml(B.texto)}</div>`;
     }
     const col = (r, c) => `<div class="cmpcol"><h4>Modelo ${c}: ${esc(r.modelo)}</h4><p class="hint">Tiempo de respuesta: <b>${r.seg} s</b></p>${c === "A" ? cuerpoA : cuerpoB}</div>`;
-    q(".cmp-out").innerHTML = `${resumen}<div class="row"><button class="btn sm" type="button" data-cmp-apilar aria-pressed="false">Ver uno encima de otro</button><span class="hint">Se muestran la primera columna y las columnas que produce el modelo.</span></div><div class="cmpgrid">${col(A, "A")}${col(B, "B")}</div>
+    q(".cmp-out").innerHTML = `${resumen}<div class="row"><span class="hint"><b>Disposición:</b></span><div class="seg" role="group" aria-label="Disposición de los resultados"><button type="button" class="btn sm${CMP_LADO ? "" : " dark"}" data-cmp-vista="vertical" aria-pressed="${!CMP_LADO}">Vertical</button><button type="button" class="btn sm${CMP_LADO ? " dark" : ""}" data-cmp-vista="lado" aria-pressed="${CMP_LADO}">Lado a lado</button></div><span class="hint">Se muestran la primera columna y las columnas que produce el modelo.</span></div><div class="cmpgrid${CMP_LADO ? " lado" : ""}">${col(A, "A")}${col(B, "B")}</div>
       <fieldset class="pref"><legend><b>¿Cuál prefiere?</b> (se anota en el registro de la comparación)</legend>
         <label><input type="radio" name="pref-${uid}" value="${esc(A.modelo)}"> Prefiero el modelo A (${esc(A.modelo)})</label>
         <label><input type="radio" name="pref-${uid}" value="${esc(B.modelo)}"> Prefiero el modelo B (${esc(B.modelo)})</label>
@@ -3872,8 +3938,8 @@ function montarComparador(sel, o) {
     });
   };
   cont.onclick = async e => {
-    const ap = e.target.closest("[data-cmp-apilar]");
-    if (ap) { const g = q(".cmpgrid"); g.classList.toggle("un"); const on = g.classList.contains("un"); ap.setAttribute("aria-pressed", on); ap.textContent = on ? "Ver lado a lado" : "Ver uno encima de otro"; return; }
+    const vb = e.target.closest("[data-cmp-vista]");
+    if (vb) { cmpVista(vb.dataset.cmpVista === "lado"); return; }
     const b = e.target.closest("[data-cmp-go]"); if (!b) return;
     const A = q(".cmp-a").value, B = q(".cmp-b").value;
     if (!A || !B || A === B) { st.textContent = "Elija dos modelos distintos."; return; }
@@ -3890,7 +3956,14 @@ function montarComparador(sel, o) {
       st.textContent = `Comparación terminada: ${res[0].modelo} ${res[0].seg} s · ${res[1].modelo} ${res[1].seg} s.`;
       await trazaFin(runId, `Comparación de ${A} y ${B}: ${res[0].tipo === "tabla" ? res[0].filas.length + " filas por modelo" : "texto de " + res[0].texto.length + " y " + res[1].texto.length + " caracteres"}.`);
       await pintar(res, runId);
-    } catch (err) { st.textContent = `La comparación se detuvo: ${err.message}`; if (res.length) st.textContent += ` (el modelo ${res[0].modelo} sí terminó)`; }
+    } catch (err) {
+      st.textContent = `La comparación se detuvo con el modelo ${res.length ? B : A}: ${err.message}`;
+      if (res.length) {
+        const r = res[0];
+        st.textContent += ` El resultado de ${r.modelo} (${r.seg} s) se conserva abajo.`;
+        q(".cmp-out").innerHTML = `<div class="cmpgrid"><div class="cmpcol"><h4>Modelo A: ${esc(r.modelo)}</h4><p class="hint">Tiempo de respuesta: <b>${r.seg} s</b></p>${r.tipo === "tabla" ? tablaHtml(r, {filas: []}, r.campos || []) : `<div class="out md">${mdHtml(r.texto)}</div>`}</div></div>`;
+      }
+    }
     b.disabled = false;
   };
 }
@@ -3925,7 +3998,7 @@ function montarChat(sel, o) {
   const q = s => cont.querySelector(s);
   const uso = () => o.contexto().length + S.turnos.reduce((a, t) => a + t.content.length, 0);
   const pintar = () => {
-    q(".c-hilo").innerHTML = S.turnos.length ? S.turnos.map(t => `<div class="cb ${t.role === "user" ? "u" : t.sistema ? "s" : "a"}"><b>${t.role === "user" ? "Tú" : "Modelo"}:</b> ${t.role === "user" ? esc(t.content) : mdHtml(t.visible || t.content)}</div>`).join("") : '<p class="hint">Todavía no hay mensajes. Escribe abajo lo que quieres cambiar o preguntar.</p>';
+    q(".c-hilo").innerHTML = S.turnos.length ? S.turnos.map(t => `<div class="cb ${t.role === "user" ? "u" : t.sistema ? "s" : "a"}"><b>${t.role === "user" ? "Tú" : "Modelo"}:</b> ${t.role === "user" ? esc(t.content) : `<div class="out md">${mdHtml(t.visible || t.content)}</div>`}</div>`).join("") : '<p class="hint">Todavía no hay mensajes. Escribe abajo lo que quieres cambiar o preguntar.</p>';
     const pc = Math.min(100, Math.round(uso() / PRESUPUESTO * 100)), alta = pc >= 70;
     const m = q(".c-mem"); m.className = "mem c-mem" + (alta ? " alta" : ""); m.textContent = `Memoria de la conversación: ${pc} %` + (alta ? (pc >= 100 ? ". Está llena: pulsa «Resumir y continuar» o «Empezar de nuevo»." : ". Se está llenando: un modelo pequeño puede olvidar el principio; conviene «Resumir y continuar».") : "");
     q("[data-cr]").hidden = !(alta && S.turnos.length > 1);
