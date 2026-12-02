@@ -59,7 +59,7 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.5.1"
+VERSION = "1.6"
 FECHA_VERSION = "2 de diciembre de 2026"
 URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
 
@@ -1372,6 +1372,170 @@ def limpiar_respuesta(texto):
     texto = re.sub(r"<think>.*?</think>", "", texto or "", flags=re.S | re.I)
     texto = re.sub(r"^.*?</think>", "", texto, flags=re.S | re.I)  # por si falta la etiqueta de apertura
     return texto.strip()
+
+
+# --------------------------------------------------------------------------------------
+# Resaltado de elementos clave (1.6): expresiones regulares, sin modelo, con verificación en el original
+# --------------------------------------------------------------------------------------
+_MESES_NUM = {m: i + 1 for i, m in enumerate(["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+                                               "septiembre", "octubre", "noviembre", "diciembre"])}
+_MESES_NUM["setiembre"] = 9
+_NUM_PAL = {"un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9,
+            "diez": 10, "quince": 15, "veinte": 20, "treinta": 30}
+_RE_FECHA = re.compile(r"(?<![\w/.-])(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2})(?![\w/-])|"
+                       r"\b\d{1,2}\s+de\s+(?:" + "|".join(_MESES_NUM) + r")(?:\s+(?:de|del)\s+\d{4})?\b", re.I)
+_RE_IMPORTE = re.compile(r"(?<![\w.,])(?:(?:\d{1,3}(?:[. ]\d{3}){1,4}|\d{1,12})(?:,\d{1,2}|\.\d{1,2})?\s?(?:€|euros?\b|EUR\b)|(?:€|EUR\b)\s?(?:\d{1,3}(?:\.\d{3}){1,4}|\d{1,12})(?:,\d{1,2})?)", re.I)
+_RE_NUM_SUELTO = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:\.\d{3}){1,4}(?:,\d{1,2})?|\d{1,12}(?:[.,]\d{1,2})?)(?![\w])")
+_RE_CORREO = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,5}")
+_RE_TELEFONO = re.compile(r"(?<![\w/-])(?<!\d[.,])(?:(?:\+|00)34[\s.-]?)?[6-9]\d(?:[\s.-]?\d){7}(?![\w/-])(?![.,]\d)")
+_RE_REF = re.compile(r"\b(?:pedido|factura|albar[aá]n|expediente|ticket|incidencia|reclamaci[oó]n|referencia|ref\.?)"
+                     r"\s*(?:n[º°o]\.?\s*|n[uú]m(?:ero|\.)?\s*|#\s*|:\s*)?([A-Z]{0,4}[-/]?\d[\w/-]{2,30})|"
+                     r"(?<![\w-])([A-Z]{1,4}-\d{4}-\d{2,6})(?![\w-])", re.I)
+_RE_PLAZO = re.compile(r"\b(?:(?:en|dentro\s+de|antes\s+de|en\s+un\s+plazo\s+de|plazo\s+de)\s+)?(\d{1,3}|" + "|".join(_NUM_PAL) +
+                       r")\s+(d[ií]as?|semanas?|meses|mes|horas?)(?:\s+(h[aá]biles|laborables|naturales))?\b", re.I)
+TIPOS_ELEMENTO = [("referencia", "Referencia de pedido o factura"), ("correo", "Correo electrónico"), ("fecha", "Fecha"),
+                  ("importe", "Importe"), ("plazo", "Plazo"), ("telefono", "Teléfono")]
+
+
+def _sin_acentos(t):
+    return "".join(c for c in unicodedata.normalize("NFD", str(t)) if unicodedata.category(c) != "Mn")
+
+
+def _fecha_clave(s):
+    s = _sin_acentos(s.lower())
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})$", s)
+    if m:
+        return (int(m[1]), int(m[2]), int(m[3]))
+    m = re.match(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$", s)
+    if m:
+        a = int(m[3]); a = a + 2000 if a < 100 else a
+        return (a, int(m[2]), int(m[1]))
+    m = re.match(r"(\d{1,2})\s+de\s+([a-z]+)(?:\s+(?:de|del)\s+(\d{4}))?$", s)
+    if m and m[2] in _MESES_NUM:
+        return (int(m[3]) if m[3] else None, _MESES_NUM[m[2]], int(m[1]))
+    return None
+
+
+def _valor_importe(t):
+    d = re.sub(r"(?i)€|euros?|eur", "", t).strip().replace(" ", "")
+    if not d or not re.search(r"\d", d):
+        return None
+    if "," in d:
+        d = d.replace(".", "").replace(",", ".")
+    elif re.search(r"\.\d{1,2}$", d) and d.count(".") == 1:
+        pass
+    else:
+        d = d.replace(".", "")
+    try:
+        return Decimal(d).quantize(Decimal("0.01"))
+    except Exception:
+        return None
+
+
+def _plazo_clave(m):
+    n = m.group(1).lower()
+    n = int(n) if n.isdigit() else _NUM_PAL.get(n)
+    u = _sin_acentos(m.group(2).lower())
+    u = "mes" if u.startswith("mes") else u[:3]
+    return (n, u)
+
+
+def _clave_ref(m):
+    return re.sub(r"[^a-z0-9]", "", (m.group(1) or m.group(2)).lower())
+
+
+def detectar_elementos(texto):
+    """Devuelve [(inicio, fin, tipo, texto)] sin solapes. Prioridad: referencia, correo, fecha, importe, plazo, teléfono."""
+    cand = []
+    for prio, (tipo, rx) in enumerate([("referencia", _RE_REF), ("correo", _RE_CORREO), ("fecha", _RE_FECHA),
+                                       ("importe", _RE_IMPORTE), ("plazo", _RE_PLAZO), ("telefono", _RE_TELEFONO)]):
+        for m in rx.finditer(texto):
+            if tipo == "referencia":
+                cod = m.group(1) or m.group(2)
+                if _RE_FECHA.fullmatch(cod) or not re.search(r"\d", cod):
+                    continue
+            if tipo == "plazo" and _plazo_clave(m)[0] is None:
+                continue
+            cand.append((m.start(), m.end(), prio, tipo))
+    cand.sort(key=lambda c: (c[2], -(c[1] - c[0])))
+    ocupado, out = [], []
+    for ini, fin, prio, tipo in cand:
+        if any(ini < f and i < fin for i, f in ocupado):
+            continue
+        ocupado.append((ini, fin)); out.append((ini, fin, tipo, texto[ini:fin].strip()))
+    return sorted(out)
+
+
+def _claves_fuente(fuente):
+    f = {"correo": {m.group(0).lower() for m in _RE_CORREO.finditer(fuente)},
+         "fecha": set(), "fecha_md": set(), "importe": set(), "plazo": set(), "tel": set(),
+         "ref": {re.sub(r"[^a-z0-9]", "", t.lower()) for t in re.findall(r"[A-Za-z]{0,4}[-/]?\d[\w/-]{0,40}", fuente)}}
+    for m in _RE_FECHA.finditer(fuente):
+        k = _fecha_clave(m.group(0))
+        if k:
+            f["fecha"].add(k); f["fecha_md"].add((k[1], k[2]))
+    for rx in (_RE_IMPORTE, _RE_NUM_SUELTO):
+        for m in rx.finditer(fuente):
+            v = _valor_importe(m.group(0))
+            if v is not None:
+                f["importe"].add(v)
+    for m in _RE_PLAZO.finditer(fuente):
+        k = _plazo_clave(m)
+        if k[0] is not None:
+            f["plazo"].add(k)
+    for m in _RE_TELEFONO.finditer(fuente):
+        f["tel"].add(re.sub(r"\D", "", m.group(0))[-9:])
+    return f
+
+
+def _verificar(tipo, texto, f):
+    """('ok'|'parcial'|'no', nota)."""
+    if tipo == "correo":
+        return ("ok", "") if texto.lower() in f["correo"] else ("no", "")
+    if tipo == "fecha":
+        k = _fecha_clave(texto)
+        if not k:
+            return ("no", "")
+        if k in f["fecha"] or (k[0] is None and k[1:] in f["fecha_md"]):
+            return ("ok", "")
+        if k[1:] in f["fecha_md"]:
+            return ("parcial", "El día y el mes figuran en el original, pero no ese año.")
+        return ("no", "")
+    if tipo == "importe":
+        v = _valor_importe(texto)
+        return ("ok", "") if v is not None and v in f["importe"] else ("no", "")
+    if tipo == "telefono":
+        return ("ok", "") if re.sub(r"\D", "", texto)[-9:] in f["tel"] else ("no", "")
+    if tipo == "plazo":
+        m = _RE_PLAZO.search(texto)
+        return ("ok", "") if m and _plazo_clave(m) in f["plazo"] else ("no", "")
+    if tipo == "referencia":
+        m = _RE_REF.search(texto)
+        cod = re.sub(r"[^a-z0-9]", "", ((m.group(1) or m.group(2)) if m else texto).lower())
+        return ("ok", "") if cod and cod in f["ref"] else ("no", "")
+    return ("no", "")
+
+
+def resaltar_elementos(texto, nombres):
+    texto = str(texto or "")[:100000]
+    fuente, leidos, no_leidos = [], 0, []
+    LOCAL.sin_traza = True
+    for n in list(nombres or [])[:60]:
+        try:
+            fuente.append(leer_texto(str(n))); leidos += 1
+        except ValueError as e:
+            no_leidos.append(str(e)[:200])
+    fuente = "\n".join(fuente)
+    f = _claves_fuente(fuente) if leidos else None
+    vistos, elementos = {}, []
+    for ini, fin, tipo, t in detectar_elementos(texto):
+        if t in vistos:
+            vistos[t]["veces"] += 1; continue
+        est, nota = _verificar(tipo, t, f) if f else ("sin_fuente", "")
+        vistos[t] = {"tipo": tipo, "texto": t, "estado": est, "nota": nota, "veces": 1}
+        elementos.append(vistos[t])
+    return {"ok": True, "elementos": elementos, "fuentes_leidas": leidos, "no_leidos": no_leidos,
+            "tipos": [{"clave": k, "nombre": n} for k, n in TIPOS_ELEMENTO]}
 
 
 # --------------------------------------------------------------------------------------
@@ -2795,7 +2959,7 @@ class Manejador(BaseHTTPRequestHandler):
         except ValueError:
             return self._enviar(400, {"error": "Petición no válida."})
         LOCAL.modelo = modelo_pedido(datos)
-        LOCAL.sin_traza = self.path in ("/api/leer",)
+        LOCAL.sin_traza = self.path in ("/api/leer", "/api/resaltar")
         try:
             respuesta = self.rutas(self.path, datos)
             self._enviar(200, respuesta)
@@ -2805,6 +2969,8 @@ class Manejador(BaseHTTPRequestHandler):
             self._enviar(200, {"error": "Error inesperado: " + str(e)[:300]})
 
     def rutas(self, ruta, d):
+        if ruta == "/api/resaltar":
+            return resaltar_elementos(d.get("texto", ""), d.get("nombres") or [])
         if ruta == "/api/estado":
             return {"carpeta": str(ESTADO["carpeta"] or ""), "proveedor": ESTADO["proveedor"],
                     "url": ESTADO["url"], "modelo": ESTADO["modelo"], "proveedores": PROVEEDORES,
@@ -3079,6 +3245,9 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 .out.md p{margin:8px 0}.out.md ul,.out.md ol{margin:8px 0;padding-left:24px}.out.md code{background:rgba(0,0,0,.07);padding:1px 5px;font:13px var(--mono)}
 .out.md pre.mdcode{background:#111;color:#f2f2f2;padding:10px 12px;overflow:auto;white-space:pre;font:13px var(--mono);margin:8px 0}.out.md pre.mdcode code{background:none;padding:0}
 .out.md blockquote{border-left:4px solid var(--g300);margin:8px 0;padding:2px 12px;color:var(--g500)}.out.md hr{border:0;border-top:1px solid var(--g300);margin:12px 0}
+.ent{background:var(--c,#eee);border-bottom:3px solid var(--b,#999);padding:0 2px;color:inherit}.ent.no{outline:2px dashed #b91c1c;outline-offset:1px}.ent .tg{font:900 .7em var(--mono);margin-left:3px;vertical-align:super}.ent.no .tg{color:#b91c1c}
+.e-referencia{--c:#ffedd5;--b:#c2410c}.e-correo{--c:#ede9fe;--b:#6d28d9}.e-fecha{--c:#dbeafe;--b:#1d4ed8}.e-importe{--c:#dcfce7;--b:#15803d}.e-plazo{--c:#fce7f3;--b:#be185d}.e-telefono{--c:#ccfbf1;--b:#0f766e}
+.hl-chip{display:inline-block;background:var(--c);border-bottom:3px solid var(--b);padding:1px 8px;margin:2px 6px 2px 0;font-size:13px}.hl-tab{max-height:300px;overflow:auto;margin-top:8px}.hl-tab table{border-collapse:collapse;font-size:13px;width:100%}.hl-tab th,.hl-tab td{border:1px solid var(--g300);padding:5px 8px;text-align:left;vertical-align:top}.hl-tab th{background:var(--ink);color:#fff;font:900 11px var(--mono);text-transform:uppercase}
 .csvbox{margin:10px 0}.csvbox .mdtbl{margin:0;max-width:100%}.csvbox .csvbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:13px;color:var(--g500)}.mdtbl{overflow-x:auto;max-width:100%;margin:10px 0}.mdtbl td{overflow-wrap:anywhere;max-width:340px}.mdtbl table{border-collapse:collapse;min-width:60%;font-size:14px}.mdtbl th,.mdtbl td{border:1px solid var(--g300);padding:6px 10px;text-align:left;vertical-align:top}
 .mdtbl th{background:var(--ink);color:#fff;font:900 12px var(--mono);letter-spacing:.04em;text-transform:uppercase}.mdtbl tr:nth-child(even) td{background:rgba(0,0,0,.035)}
 .rtool{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:6px 0}.rtool .seg{display:flex;gap:0}
@@ -3209,7 +3378,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <input type="text" id="e2-cat" value="Pedido, Reclamación, Factura, Consulta, Proveedor, Otro">
   <div class="row" style="margin-top:12px"><button class="btn red" id="e2-go" type="button">Resumir correos</button><button class="btn" id="e2-stop" type="button" hidden>Detener</button><span id="e2-st" class="hint"></span></div>
   <div class="prog" id="e2-prog" hidden><i></i></div>
-  <label class="l" style="margin-top:14px">4 · Resultado</label><div id="e2-out"></div><div id="e2-chat"></div><div id="e2-cmp"></div>
+  <label class="l" style="margin-top:14px">4 · Resultado</label><div id="e2-out"></div><div id="e2-chat"></div><div id="e2-hl"></div><div id="e2-cmp"></div>
 </section>
 
 <section data-p="e3" hidden>
@@ -3300,7 +3469,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <div class="row"><button class="btn red" id="t-go" type="button">Ejecutar</button><button class="btn" id="t-stop" type="button" hidden>Detener</button>
     <button class="btn" id="t-guardar" type="button">Guardar como mi tarea</button><button class="btn" id="t-borrar" type="button" hidden>Borrar esta tarea</button><span id="t-st" class="hint"></span></div>
   <div class="prog" id="t-prog" hidden><i></i></div>
-  <label class="l" style="margin-top:14px">4 · Resultado</label><div id="t-out"></div><div id="t-chat"></div><div id="t-cmp"></div>
+  <label class="l" style="margin-top:14px">4 · Resultado</label><div id="t-out"></div><div id="t-chat"></div><div id="t-hl"></div><div id="t-cmp"></div>
 </section>
 
 <section data-p="seg" hidden>
@@ -3970,6 +4139,63 @@ function montarComparador(sel, o) {
 
 const avisoNoLeidos = l => l && l.length ? `<div class="note warn"><b>No se han podido leer ${l.length} archivo(s)</b>; el resto se ha procesado con normalidad:<ul>${l.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
 
+/* ---------- resaltado de elementos clave (1.6): expresiones regulares + verificación en el original ---------- */
+let TINF = null;
+const HL_TIPOS = {referencia: "Referencia de pedido o factura", correo: "Correo electrónico", fecha: "Fecha", importe: "Importe", plazo: "Plazo", telefono: "Teléfono"};
+const HL_EST = {ok: ["✓", "Aparece en el original"], parcial: ["≈", "Aparece solo en parte"], no: ["⚠", "No aparece en el original: puede ser inventado"], sin_fuente: ["?", "No se pudo comprobar"]};
+function quitarResaltado(raiz) { $$("mark.ent", raiz).forEach(m => m.replaceWith(document.createTextNode(m.firstChild ? m.firstChild.textContent : ""))); raiz.normalize(); }
+function marcarDOM(raiz, elems) {
+  const por = new Map(elems.map(e => [e.texto, e])); if (!por.size) return 0;
+  const esc2 = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rx = new RegExp("(?<!\\w)(?:" + [...por.keys()].sort((a, b) => b.length - a.length).map(esc2).join("|") + ")(?!\\w)", "g");
+  const nodos = [], w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, {acceptNode: n => n.parentElement && !n.parentElement.closest("mark.ent,script,style,button,select,textarea,.nohl") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT});
+  while (w.nextNode()) nodos.push(w.currentNode);
+  let n = 0;
+  nodos.forEach(nd => {
+    const t = nd.nodeValue; rx.lastIndex = 0; if (!rx.test(t)) return; rx.lastIndex = 0;
+    const fr = document.createDocumentFragment(); let i = 0, m;
+    while ((m = rx.exec(t))) {
+      if (m.index > i) fr.append(t.slice(i, m.index));
+      const e = por.get(m[0]), mk = document.createElement("mark"), est = HL_EST[e.estado] || HL_EST.no;
+      mk.className = `ent e-${e.tipo} ${e.estado}`; mk.title = `${HL_TIPOS[e.tipo]}. ${e.nota || est[1]}`;
+      mk.append(document.createTextNode(m[0])); const tg = document.createElement("span"); tg.className = "tg"; tg.textContent = est[0]; tg.setAttribute("aria-label", est[1]); mk.append(tg);
+      fr.append(mk); i = m.index + m[0].length; n++;
+    }
+    if (i < t.length) fr.append(t.slice(i)); nd.replaceWith(fr);
+  });
+  return n;
+}
+/* o: {raiz: selector del resultado donde se marca, texto(): texto a analizar, fuentes(): nombres de los archivos originales} */
+function montarResaltado(sel, o) {
+  const cont = $(sel); if (!cont) return;
+  cont.innerHTML = `<div class="chatc hl"><h3>Resaltar elementos clave</h3>
+    <p class="hint" style="margin-top:0">Marca en el resultado <b>fechas, importes, correos, teléfonos, referencias de pedido o factura y plazos</b> con expresiones regulares (sin usar el modelo) y <b>comprueba que cada uno aparece en los archivos originales</b>. <b>✓</b> aparece en el original · <b>≈</b> aparece solo en parte · <b>⚠</b> no aparece: <b>puede ser inventado</b>, compruébelo.</p>
+    <div class="row"><button class="btn sm" type="button" data-hl-go>Resaltar elementos clave</button><button class="btn sm" type="button" data-hl-off hidden>Quitar resaltado</button></div>
+    <div class="hint hl-st" aria-live="polite"></div><div class="hl-res"></div></div>`;
+  const q = s => cont.querySelector(s), st = q(".hl-st"), raices = () => $$(o.raiz);
+  q("[data-hl-off]").onclick = () => { raices().forEach(quitarResaltado); q("[data-hl-off]").hidden = true; q(".hl-res").innerHTML = ""; st.textContent = "Resaltado quitado."; };
+  q("[data-hl-go]").onclick = async () => {
+    const b = q("[data-hl-go]"); raices().forEach(quitarResaltado);
+    const texto = o.texto(); if (!texto || !texto.trim()) { st.textContent = "No hay texto de resultado que analizar."; return; }
+    b.disabled = true; st.innerHTML = '<span class="spin"></span> Buscando elementos y comprobándolos en los archivos originales…';
+    try {
+      const r = await api("/api/resaltar", {texto, nombres: o.fuentes()});
+      const el = r.elementos; let marcas = 0; raices().forEach(x => { marcas += marcarDOM(x, el); });
+      const c = {ok: 0, parcial: 0, no: 0, sin_fuente: 0}; el.forEach(e => { c[e.estado]++; });
+      const tipos = [...new Set(el.map(e => e.tipo))];
+      q(".hl-res").innerHTML = !el.length ? '<p class="hint">No se ha detectado ningún elemento de estos tipos en el resultado.</p>' : `
+        <div class="note ${c.no || c.parcial ? "warn" : "ok"}"><b>${el.length} elemento(s) distintos:</b> ${c.ok} aparecen en el original${c.parcial ? `, ${c.parcial} solo en parte` : ""}${c.no ? `, <b>${c.no} no aparecen (⚠ pueden ser inventados)</b>` : ""}${c.sin_fuente ? `, ${c.sin_fuente} sin comprobar (no se pudo leer ningún archivo original)` : ""}.</div>
+        <div>${tipos.map(t => `<span class="hl-chip e-${t}">${esc(HL_TIPOS[t])}</span>`).join("")}</div>
+        <div class="hl-tab nohl"><table><thead><tr><th>Tipo</th><th>Elemento</th><th>Estado</th><th>Veces</th></tr></thead><tbody>${el.map(e => `<tr><td>${esc(HL_TIPOS[e.tipo])}</td><td>${esc(e.texto)}</td><td>${HL_EST[e.estado][0]} ${esc(e.nota || HL_EST[e.estado][1])}</td><td>${e.veces}</td></tr>`).join("")}</tbody></table></div>
+        <p class="hint">Solo detecta estos patrones: no reconoce nombres de personas, empresas ni ideas. «Aparece en el original» significa que el dato está en los archivos, no que el modelo lo haya usado bien. Si cambia el resultado, vuelva a pulsar el botón.</p>`;
+      if (r.no_leidos.length) q(".hl-res").insertAdjacentHTML("afterbegin", `<div class="note warn">No se pudieron leer ${r.no_leidos.length} archivo(s) original(es) para comprobar: ${r.no_leidos.map(esc).join(" ")}</div>`);
+      q("[data-hl-off]").hidden = false;
+      st.textContent = marcas ? `${marcas} marca(s) en el resultado.` : (el.length ? "Los elementos están en el texto del resultado pero no se pudieron marcar en pantalla; vea la lista." : "");
+    } catch (e) { st.textContent = e.message; }
+    b.disabled = false;
+  };
+}
+
 /* ---------- chat de continuación (todos los resultados): conversar sin volver a procesar ---------- */
 const CHATS = {};
 function parseCsvSimple(texto) {
@@ -4079,8 +4305,9 @@ $("#e1-go").onclick = async () => {
     $("#e1-out").innerHTML = `<h2>Respuesta del modelo</h2><div id="e1-resp"></div>
       <p class="hint">${r.segundos} s · ${ns.length - (r.no_leidos || []).length} archivo(s) leído(s), ninguno modificado.${r.recortado ? " Atención: algún archivo era largo y se recortó." : ""}</p>${avisoNoLeidos(r.no_leidos)}
       <div class="note"><b>Comprueba:</b> abre el archivo original y verifica cada dato. ¿Hay algo que el modelo haya añadido y no esté en el texto?</div>
-      <button class="btn" type="button" id="e1-save">Guardar la respuesta actual como archivo…</button><div id="e1-cmp"></div>`;
+      <button class="btn" type="button" id="e1-save">Guardar la respuesta actual como archivo…</button><div id="e1-hl"></div><div id="e1-cmp"></div>`;
     montarRespuesta("#e1-resp", {texto: r.contenido, ctx: {nombres: ns, pregunta: $("#e1-q").value, contexto: r.contexto}, nota: "El modelo recuerda lo que ya leyó y su respuesta: no vuelve a leer los archivos. Guardar sigue pidiendo confirmación."});
+    montarResaltado("#e1-hl", {raiz: "#e1-resp .hilo", texto: () => RESP["e1-resp"].hilo.map(t => t.texto).join("\n\n"), fuentes: () => ns});
     trazaFin(run, `Respuesta de ${r.contenido.length} caracteres a partir de ${ns.length - (r.no_leidos || []).length} archivo(s)${(r.no_leidos || []).length ? ` (${r.no_leidos.length} no se pudieron leer)` : ""}.`);
     montarComparador("#e1-cmp", {titulo: "Leer archivos y responder una pregunta", instruccion: $("#e1-q").value,
       ejecutar: async m => { const x = await api("/api/ej/preguntar", {nombres: ns, pregunta: $("#e1-q").value, modelo: m}); return {tipo: "texto", texto: x.contenido}; }});
@@ -4140,7 +4367,7 @@ function tablaCorreos() {
 }
 $("#e2-go").onclick = async () => {
   if (!(await listo())) return; const ns = marcados("#e2-files"); if (!ns.length) return alert("Marca al menos un correo.");
-  const cats = $("#e2-cat").value.split(","); filas = []; parar = false; $("#e2-cmp").innerHTML = "";
+  const cats = $("#e2-cat").value.split(","); filas = []; parar = false; $("#e2-cmp").innerHTML = ""; $("#e2-hl").innerHTML = "";
   const run = await trazaIni("ejercicio 2", "Resumir y clasificar correos", "Resumir cada correo y asignar categoría, urgencia y acción sugerida. Categorías permitidas: " + cats.map(c => c.trim()).join(", "));
   $("#e2-go").disabled = true; $("#e2-stop").hidden = false; $("#e2-prog").hidden = false; $("#e2-out").innerHTML = ""; limpiarChat("#e2-chat");
   const t0 = Date.now();
@@ -4156,6 +4383,7 @@ $("#e2-go").onclick = async () => {
   $("#e2-go").disabled = false; $("#e2-stop").hidden = true;
   if (filas.length) {
     const cols = [["archivo", "Archivo"], ["remitente", "Remitente"], ["asunto", "Asunto"], ["resumen", "Resumen"], ["categoria", "Categoría"], ["urgencia", "Urgencia"], ["accion", "Acción sugerida"]].map(([k, titulo]) => ({k, titulo}));
+    montarResaltado("#e2-hl", {raiz: "#e2-out", texto: () => csvTexto(cols, filas, ";"), fuentes: () => ns});
     montarChat("#e2-chat", {contexto: () => `EJERCICIO: resumir correos (un resumen, una categoría, una urgencia y una acción por correo). Categorías permitidas: ${cats.join(",").trim()}. Remitente, fecha y asunto se copian de las cabeceras: no se cambian.\nTABLA ACTUAL (CSV con «;»):\n` + csvTexto(cols, filas, ";"),
       tabla: {cols, filas: () => filas, editables: ["resumen", "categoria", "urgencia", "accion"], aplicar: cs => { cs.forEach(c => { filas[c.i][c.k] = c.nuevo; }); tablaCorreos(); }},
       reprocesar: () => $("#e2-go").click()});
@@ -4544,7 +4772,7 @@ $("#t-go").onclick = async () => {
     else { const ns = marcados("#t-files"); if (!ns.length) return alert("Marque al menos un archivo."); if (tp === "conjunto_informe") items = ns; else items = ns.map(n => ({tipo: "archivo", nombre: n})); }
   } catch (e) { return aviso("#t-out", "", esc(e.message)); }
   const runT = await trazaIni("caso: " + tp, tarea.titulo || "Tarea propia", tarea.instrucciones);
-  TF = []; tParar = false; $("#t-cmp").innerHTML = ""; $("#t-go").disabled = true; $("#t-stop").hidden = tp === "conjunto_informe"; $("#t-prog").hidden = false; $("#t-out").innerHTML = ""; limpiarChat("#t-chat"); const t0 = Date.now();
+  TF = []; tParar = false; TINF = null; $("#t-cmp").innerHTML = ""; $("#t-hl").innerHTML = ""; $("#t-go").disabled = true; $("#t-stop").hidden = tp === "conjunto_informe"; $("#t-prog").hidden = false; $("#t-out").innerHTML = ""; limpiarChat("#t-chat"); const t0 = Date.now();
   try {
     if (tp === "conjunto_informe") {
       $("#t-st").innerHTML = `<span class="spin"></span> El modelo redacta el informe con ${items.length} archivo(s)…`;
@@ -4563,7 +4791,7 @@ $("#t-go").onclick = async () => {
         if (tp !== "archivos_informe") tablaTarea();
       }
       if (tp === "archivos_informe") {
-        const INF = {md: TF.map(f => `## ${f.identidad.archivo}\n\n${f.texto}`).join("\n\n"), editado: false};
+        const INF = {md: TF.map(f => `## ${f.identidad.archivo}\n\n${f.texto}`).join("\n\n"), editado: false}; TINF = INF;
         const pintarInf = () => { $("#t-out").innerHTML = `<h2>Resultado (${TF.length} elementos${INF.editado ? ", texto editado en la conversación" : ""})</h2>${INF.editado ? `<div class="out md">${mdHtml(INF.md)}</div>` : TF.map(f => `<h3>${esc(f.identidad.archivo)}</h3><div class="out md">${mdHtml(f.texto)}</div>`).join("")}
           <div class="row" style="margin-top:10px"><button class="btn red" type="button" id="t-inf-save">Guardar ${esc(tarea.archivo_salida)}…</button></div>`;
           $("#t-inf-save").onclick = () => guardarConConfirmacion(tarea.archivo_salida, INF.md + "\n", `tarea «${tarea.titulo}»`); };
@@ -4583,6 +4811,8 @@ $("#t-go").onclick = async () => {
     trazaFin(runT, tp === "conjunto_informe" ? `Informe de ${(RESP["t-inf-w"] || {texto: ""}).texto.length} caracteres a partir de ${items.length} archivo(s).`
       : tp === "archivos_informe" ? `Informe con ${TF.length} apartado(s), uno por archivo.`
       : `Tabla de ${TF.length} fila(s). ${TF.filter(f => f.revisar && f.revisar.length).length} marcada(s) para revisar.`);
+    montarResaltado("#t-hl", {raiz: "#t-out", fuentes: () => tp === "csv_filas" ? [$("#t-csv").value] : items.map(i => i.nombre || i),
+      texto: () => tp === "conjunto_informe" ? (RESP["t-inf-w"] || {texto: ""}).texto : tp === "archivos_informe" ? (TINF ? TINF.md : "") : csvTexto(filasPlanas().cols.filter(c => c.k !== "_rev"), filasPlanas().filas, ";")});
     const instr = tarea.instrucciones;
     montarComparador("#t-cmp", {titulo: tarea.titulo || "Tarea propia", instruccion: instr,
       ejecutar: async (m, prog) => {
