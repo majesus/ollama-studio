@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ASISTENTE DE CARPETA · IA LOCAL  (versión 1.0, diciembre de 2026)
-Ejercicios de «Ollama × R-LLM Studio»: https://majesus.github.io/ollama-studio/
+BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión 1.2, diciembre de 2026)
+Ejercicios de «BibliometR.LLM Studio»: https://majesus.github.io/ollama-studio/
 
 Qué hace
   Abre en tu navegador una página (http://127.0.0.1:8765) desde la que un modelo
   de lenguaje que se ejecuta en tu propio equipo (Ollama, LM Studio, Msty, Jan…)
   puede LEER los archivos de UNA carpeta que tú eliges, RESUMIR varios correos
   en un CSV y PROPONER cambios en archivos, que solo se guardan si los confirmas.
+  Incluye además una biblioteca de 17 casos por temática, «Mi tarea» (tus
+  instrucciones y carpetas de entrada, contexto y salida), el cálculo de KPI de
+  facturas con código determinista (el modelo lee; el programa calcula), la carga
+  de instrucciones .md / SKILL.md / ZIP de skills y los ajustes del modelo.
 
 Cómo se usa
   Windows:  doble clic en este archivo, o en una terminal:   py asistente_carpeta.py
@@ -1811,7 +1815,7 @@ class Manejador(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------------------
 PAGINA = r"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Asistente de carpeta · IA local</title>
+<title>Asistente de carpeta · BibliometR.LLM Studio</title>
 <style>
 :root{--red:#FF2E00;--ink:#111;--paper:#f4f4f4;--white:#fff;--g100:#f4f4f4;--g200:#e5e5e5;--g300:#d4d4d4;--g500:#6b6b6b;--g700:#404040;
 --ok:#1e7a46;--warn:#b45309;--sans:"Helvetica Neue",Helvetica,Arial,"Segoe UI",system-ui,sans-serif;--mono:"Cascadia Mono",Consolas,Menlo,monospace}
@@ -1900,24 +1904,47 @@ code{font-family:var(--mono);background:var(--g100);border:1px solid var(--g200)
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media (max-width:860px){.wrap{grid-template-columns:1fr}nav{display:flex;overflow:auto;border-right:0;border-bottom:1px solid var(--ink);padding:0}
 nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;width:auto}nav button.on{border-bottom-color:var(--red)}main{padding:18px 16px 50px}.grid2{grid-template-columns:1fr}}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:12px 0}
+.card{border:1px solid var(--ink);padding:14px 16px;background:#fff;display:flex;flex-direction:column;gap:8px;position:relative}
+.card.dest{box-shadow:6px 6px 0 var(--red)}
+.card h3{margin:0;font:900 15px/1.25 var(--sans)}.card p{margin:0;font-size:14.5px;color:var(--g700)}
+.tag{display:inline-block;font:700 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;border:1px solid var(--ink);padding:2px 7px;margin-right:5px;background:#fff}
+.tag.red{background:var(--red);border-color:var(--red);color:#fff}
+.card .pie{margin-top:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chipf{border:1px solid var(--ink);background:#fff;padding:7px 12px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.05em}
+.chipf[aria-pressed=true]{background:var(--ink);color:#fff}
+.carp{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 12px;align-items:center;margin:8px 0;padding:10px 0;border-bottom:1px solid var(--g200)}
+.carp b{font:900 12px var(--mono);text-transform:uppercase;letter-spacing:.06em}.carp .ruta{word-break:break-all;font-size:13px}
+@media (max-width:700px){.carp{grid-template-columns:1fr}}
+.aj{display:grid;grid-template-columns:minmax(120px,170px) minmax(140px,1fr) 70px;gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--g200)}
+.aj label{font-weight:700}.aj output{font:700 14px var(--mono);text-align:right}.aj .ex{grid-column:1/-1;font-size:14px;color:var(--g700);margin:-2px 0 0}
+.aj input[type=range]{width:100%;accent-color:var(--red)}.aj .auto{font-size:12px;font-weight:400;color:var(--g500);display:flex;gap:5px;align-items:center}
+.kpi td:nth-child(2){font-weight:700;white-space:nowrap}
+.seg li{margin:6px 0}.seg-ok{color:var(--ok);font-weight:700}.seg-no{color:var(--red);font-weight:700}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}@media (max-width:860px){.grid3{grid-template-columns:1fr}.aj{grid-template-columns:1fr 70px}.aj input[type=range]{grid-column:1/2}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <header>
-  <div class="brand"><div class="logo">R</div><div><small>Ejercicios · IA local</small><b>Asistente de carpeta</b></div></div>
+  <div class="brand"><div class="logo">R</div><div><small>BibliometR.LLM Studio · IA local</small><b>Asistente de carpeta</b></div></div>
   <div class="est">
     <div title="Modelo"><i class="dot" id="d-mod"></i><span id="s-mod">Modelo: sin elegir</span></div>
     <div title="Carpeta"><i class="dot" id="d-car"></i><span id="s-car">Carpeta: sin elegir</span></div>
   </div>
 </header>
 <div class="barra" id="barra" hidden><span class="l2">Carpeta de trabajo</span><code id="b-ruta-txt"></code>
-  <button class="btn sm" id="b-abrir" type="button">Abrir carpeta</button><button class="btn sm" id="b-copiar" type="button">Copiar ruta</button></div>
+  <button class="btn sm" id="b-abrir" type="button">Abrir carpeta</button><button class="btn sm" id="b-copiar" type="button">Copiar ruta</button>
+  <span class="hint" id="b-extra"></span></div>
 <div class="wrap">
 <nav aria-label="Ejercicios">
   <button type="button" data-v="prep" class="on"><small>Paso 0</small>Preparación</button>
+  <button type="button" data-v="casos"><small>Casos prácticos</small>Biblioteca de casos</button>
+  <button type="button" data-v="tarea"><small>Casos prácticos</small>Mi tarea</button>
   <button type="button" data-v="e1"><small>Ejercicio 1 · solo lectura</small>Leer y preguntar</button>
   <button type="button" data-v="e2"><small>Ejercicio 2</small>Correos → CSV</button>
   <button type="button" data-v="e3"><small>Ejercicio 3</small>Modificar con confirmación</button>
   <button type="button" data-v="e4"><small>Ejercicio 4 · avanzado</small>Asistente libre</button>
+  <button type="button" data-v="seg"><small>¿Es seguro?</small>Seguridad y límites</button>
   <button type="button" data-v="reg"><small>Transparencia</small>Registro de acciones</button>
 </nav>
 <main id="main">
@@ -1969,6 +1996,17 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
     <div id="box-files" hidden><label class="l">Archivos de la carpeta (pulsa «Ver» para leer cualquiera)</label><div class="files" id="prep-files"></div></div>
   </div>
 
+
+  <div class="box paso"><h3>3 · Ajustes del modelo (opcional)</h3>
+    <details class="ayuda" id="aj-det"><summary>Temperatura, top-p, top-k, longitud y más: qué hace cada ajuste</summary>
+      <p>Normalmente <b>no hace falta tocar nada</b>: cada caso de la biblioteca ya propone los valores adecuados («Auto»). Cambie un ajuste solo si quiere experimentar; se aplica a todos los casos y ejercicios hasta que pulse <b>Restablecer recomendados</b>.</p>
+      <div class="enc" id="aj-pre"></div>
+      <div id="aj-filas"></div>
+      <div id="aj-aviso"></div>
+      <div class="row" style="margin-top:10px"><button class="btn" type="button" id="aj-reset">Restablecer recomendados</button><span class="hint" id="aj-st"></span></div>
+    </details>
+  </div>
+
   <div class="note warn"><b>Antes de usar tus propios archivos:</b> trabaja siempre sobre <b>copias</b>, en una carpeta creada solo para el ejercicio. No uses carpetas con datos personales de terceros sin autorización. El asistente nunca borra y pide confirmación antes de guardar, pero un modelo pequeño puede equivocarse: revisa siempre el resultado.</div>
 </section>
 
@@ -2016,6 +2054,100 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <div class="chat" id="e4-chat" style="margin-top:12px"><p class="hint" style="margin:4px">Aquí verás la conversación y cada acción del asistente.</p></div>
 </section>
 
+
+<section data-p="casos" hidden>
+  <div class="kk">Casos prácticos</div><h1>Biblioteca de casos</h1>
+  <p class="lead">Tareas reales que un modelo local puede hacer sobre una carpeta de su ordenador, <b>agrupadas por temática</b>. Cada caso trae su objetivo, el prompt editable, el formato de salida y <b>datos de ejemplo ficticios</b> que se crean con un botón. Elija uno, pulse <em>Usar este caso</em> y siga los pasos.</p>
+  <div class="enc" id="c-temas" role="group" aria-label="Filtrar por temática"></div>
+  <div id="c-aviso"></div>
+  <div class="cards" id="c-lista"></div>
+  <div class="note"><b>¿Cómo funciona?</b> El modelo procesa <b>un elemento cada vez</b> (un archivo, una fila o un conjunto), el asistente ordena el resultado en una tabla que usted puede corregir y solo guarda el archivo si usted confirma. Puede añadir sus propios casos en el archivo <code>casos_ejercicios.json</code> (junto a este programa) o crearlos desde <em>Mi tarea</em>.</div>
+</section>
+
+<section data-p="tarea" hidden>
+  <div class="kk" id="t-kk">Mi tarea</div><h1 id="t-titulo">Configura tu propia tarea</h1>
+  <p class="lead" id="t-obj">Escriba sus instrucciones, elija las carpetas de entrada, contexto y salida, y guarde la configuración para reutilizarla.</p>
+  <div id="t-aviso"></div>
+
+  <div class="box paso"><h3>1 · Carpetas</h3>
+    <p class="hint" style="margin-top:0">El asistente solo toca las carpetas que usted elija aquí. Use siempre <b>copias</b> y carpetas creadas para el ejercicio.</p>
+    <div id="t-carpetas"></div>
+    <div class="row" style="margin-top:8px"><button class="btn red" type="button" id="t-ejemplo" hidden>Crear datos de ejemplo de este caso</button><span class="hint" id="t-ejemplo-st"></span></div>
+  </div>
+
+  <div class="box paso"><h3>2 · Qué debe hacer el modelo</h3>
+    <div class="grid2">
+      <div><label class="l" for="t-tit">Título</label><input type="text" id="t-tit"></div>
+      <div><label class="l" for="t-tipo">Tipo de tarea</label><select id="t-tipo">
+        <option value="archivos_csv">Cada archivo → una fila de CSV</option>
+        <option value="csv_filas">Cada fila de un CSV → fila analizada</option>
+        <option value="archivos_informe">Cada archivo → un texto (informe con un apartado por archivo)</option>
+        <option value="conjunto_informe">Todos los archivos juntos → un solo informe</option>
+        <option value="corregir">Corregir o reescribir un archivo (ver cambios marcados)</option></select></div>
+    </div>
+    <label class="l" for="t-obj-in">Objetivo (para recordar qué hace esta tarea)</label><input type="text" id="t-obj-in">
+    <label class="l" for="t-ins">Instrucciones para el modelo (el prompt, editable)</label>
+    <textarea id="t-ins" style="min-height:170px"></textarea>
+    <div id="t-campos-box">
+      <label class="l" for="t-campos">Campos de salida: una columna del CSV por línea, con el formato <code>clave | Título | explicación</code></label>
+      <textarea id="t-campos" style="min-height:120px" spellcheck="false"></textarea>
+      <p class="hint">Ejemplo: <code>satisfaccion | Satisfacción (1-5) | número de 1 a 5</code>. La «clave» se escribe sin espacios ni tildes. El asistente pide al modelo exactamente estas líneas y las convierte en columnas.</p>
+    </div>
+    <div class="grid2">
+      <div id="t-col-box"><label class="l" for="t-col">Columna del CSV que contiene el texto a analizar</label><input type="text" id="t-col" placeholder="p. ej. resena"></div>
+      <div><label class="l" for="t-sal">Nombre del archivo de resultados</label><input type="text" id="t-sal" value="resultado.csv"></div>
+    </div>
+  </div>
+
+  <div class="box paso"><h3>3 · Skill o instrucciones en un archivo (opcional)</h3>
+    <p style="margin-top:0">Puede cargar un archivo <b>.md</b> de instrucciones, un <b><code>SKILL.md</code></b> o un <b>.zip</b> de skill (con sus carpetas <code>references</code> y <code>assets</code>). El asistente <b>copia su contenido en las instrucciones del modelo</b>; solo se leen textos, nunca se ejecuta nada.</p>
+    <div class="row"><input type="file" id="t-skill" accept=".md,.markdown,.txt,.zip" aria-label="Cargar skill o instrucciones"><button class="btn sm" type="button" id="t-skill-q" hidden>Quitar</button></div>
+    <div id="t-skill-info"></div>
+    <details class="ayuda"><summary>¿Un modelo local sigue bien una skill? Ventajas y límites</summary>
+      <p><b>Ventajas:</b> reutiliza la misma skill que usa con Claude (por ejemplo <code>lectura-kpi-ventas</code>), fija el método y el formato, y evita reescribir el prompt.</p>
+      <p><b>Límites:</b> un modelo pequeño sigue bien instrucciones <b>cortas y claras</b>, pero puede omitir condiciones cuando son varias o largas; y no hay «divulgación progresiva» como en Claude: aquí el programa <b>incluye siempre</b> todo el contenido (y los archivos de apoyo) en el mensaje, de modo que cuanto más larga sea la skill, menos espacio queda para los datos. Compruebe siempre el resultado.</p>
+    </details>
+  </div>
+
+  <div class="box paso"><h3>4 · Qué se procesa</h3>
+    <div id="t-ent-files-box"><label class="l">Archivos de la carpeta de entrada</label><div class="files" id="t-files"></div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="t-all">Marcar todos</button><button class="btn sm" type="button" id="t-none">Desmarcar</button></div></div>
+    <div id="t-csv-box" hidden><label class="l" for="t-csv">Archivo CSV de la carpeta de entrada</label><select id="t-csv"></select></div>
+    <div id="t-ctx-box" hidden><label class="l">Material de contexto (de la carpeta de contexto; se envía junto a las instrucciones)</label><div class="files" id="t-ctx"></div></div>
+  </div>
+
+  <div class="row"><button class="btn red" id="t-go" type="button">Ejecutar</button><button class="btn" id="t-stop" type="button" hidden>Detener</button>
+    <button class="btn" id="t-guardar" type="button">Guardar como mi tarea</button><button class="btn" id="t-borrar" type="button" hidden>Borrar esta tarea</button><span id="t-st" class="hint"></span></div>
+  <div class="prog" id="t-prog" hidden><i></i></div>
+  <div id="t-out"></div>
+</section>
+
+<section data-p="seg" hidden>
+  <div class="kk">Seguridad y límites</div><h1>¿Es seguro? Qué impide el asistente y qué no puede garantizar</h1>
+  <p class="lead">Respuestas para quien pregunte «¿puede entrar en carpetas no autorizadas?». Están separadas en lo que el <b>código impide</b> (y se comprueba con pruebas) y en lo que <b>nadie puede garantizar</b>.</p>
+  <div class="box paso"><h3>Lo que el programa impide</h3><ul class="seg">
+    <li><b>Solo ve la carpeta que usted elige.</b> Únicamente el primer nivel de esa carpeta: no entra en subcarpetas.</li>
+    <li><b>Rechaza carpetas amplias o delicadas</b>: el disco completo, su carpeta personal, Escritorio, Documentos, Descargas, la raíz de OneDrive, carpetas del sistema (Windows, Archivos de programa, /etc, /usr…) y carpetas de credenciales como <code>.ssh</code>.</li>
+    <li><b>No puede salir de la carpeta</b>: se rechazan rutas con «..», rutas absolutas, nombres reservados de Windows y enlaces (accesos directos simbólicos o físicos) que apunten fuera.</li>
+    <li><b>Nunca borra</b> archivos. Para sustituir uno, guarda antes una copia en <code>_copias_seguridad</code>.</li>
+    <li><b>Escribe solo con su confirmación</b> y solo archivos de texto (<code>.txt .md .csv .json .html</code>): nunca programas (<code>.py .exe .bat .ps1 .lnk</code>…). Hay límite de tamaño.</li>
+    <li><b>Todo es local</b>: solo habla con programas de este mismo ordenador (127.0.0.1); se bloquean direcciones de internet o de su red. La página exige una clave distinta en cada sesión y comprueba el origen de la petición.</li>
+    <li><b>Deja rastro</b>: cada lectura y escritura queda en <code>_registro_asistente.txt</code>.</li>
+    <li><b>Los archivos se tratan como datos, no como órdenes</b>: el contenido se envuelve en marcadores y se advierte al modelo de que no obedezca instrucciones escondidas (por ejemplo, un correo que diga «ignora lo anterior»). Es una <u>mitigación</u>, no una garantía.</li>
+    <li><b>Las skills y ZIP se leen como texto</b>: no se extrae nada a disco ni se ejecuta ningún código; se ignoran rutas peligrosas y archivos que no sean de texto.</li></ul></div>
+  <div class="box paso"><h3>Lo que no puede garantizar</h3><ul class="seg">
+    <li><b>Un modelo puede equivocarse o inventar.</b> Revise siempre los resultados; las cifras importantes, contra el original. Para cálculos, el asistente usa código, no el modelo.</li>
+    <li><b>Instrucciones escondidas en los archivos:</b> los modelos pequeños pueden dejarse engañar a pesar de los marcadores. Por eso el modelo no borra nada y todo guardado necesita su confirmación.</li>
+    <li><b>No es una «caja aislada» del sistema operativo</b>: las barreras están en el programa. Otro programa del mismo usuario no queda limitado por ellas, y un enlace creado en la carpeta <em>mientras</em> se ejecuta el asistente podría no detectarse.</li>
+    <li><b>Datos personales:</b> usar correos, currículos o expedientes de terceros con un modelo local evita enviarlos a internet, pero el RGPD sigue aplicándose; trabaje con copias y datos autorizados o anonimizados.</li>
+    <li><b>Skills de terceros:</b> sus instrucciones llegan al modelo. Use solo skills que conozca y revise su contenido.</li>
+    <li><b>Qué se ha probado:</b> con pruebas automáticas sobre el código real (rutas, enlaces, carpetas prohibidas, red, claves) y un modelo simulado. No se ha probado con modelos reales en todos los sistemas; el botón de abajo repite las comprobaciones esenciales <b>en su ordenador</b>.</li></ul></div>
+  <div class="box"><h3>Comprobar las salvaguardas en este equipo</h3>
+    <p>Crea una carpeta temporal, intenta saltarse las protecciones y comprueba que el asistente las rechaza. No toca ninguno de sus archivos.</p>
+    <div class="row"><button class="btn red" id="seg-go" type="button">Ejecutar la autoprueba</button><span id="seg-st" class="hint"></span></div>
+    <div id="seg-out"></div></div>
+</section>
+
 <section data-p="reg" hidden>
   <div class="kk">Transparencia</div><h1>Registro de acciones</h1>
   <p class="lead">Todo lo que lee o escribe el asistente queda anotado en <code>_registro_asistente.txt</code>, dentro de la carpeta. Las copias de los archivos sustituidos están en <code>_copias_seguridad</code>.</p>
@@ -2044,7 +2176,7 @@ function aviso(el, tipo, html) { $(el).innerHTML = html ? `<div class="note ${ti
 function ocupado(btn, st, on, txt) {
   $(btn).disabled = on;
   if (st) $(st).innerHTML = on ? `<span class="spin"></span> ${txt || "El modelo está trabajando…"} <span class="t"></span>` : "";
-  if (on && st) { const t0 = Date.now(); const el = $(st + " .t"); const iv = setInterval(() => { if (!$(btn).disabled) return clearInterval(iv); el.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000); }
+  if (on && st) { const t0 = Date.now(); const iv = setInterval(() => { const b = $(btn), el = $(st + " .t"); if (!b || !b.disabled || !el) return clearInterval(iv); el.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000); }
 }
 function dialogo(titulo, cuerpo, botones, valor) {
   return new Promise(res => {
@@ -2064,7 +2196,8 @@ async function estado() {
     $("#prov").value = E.proveedor; $("#url").value = E.url; actualizarComprobacion();
     if (E.modelo) $("#mod").innerHTML = `<option>${esc(E.modelo)}</option>`;
   }
-  pintarEstado(); pintarArchivos();
+  if (E.ajustes && !Object.keys(ajValores).length) { ajValores = Object.assign({}, E.ajustes); pintarAjustes(); }
+  pintarEstado(); pintarArchivos(); if (typeof pintarCarpetas === "function") { pintarCarpetas(); rellenarListas(); }
 }
 let modeloOk = false;
 function pintarEstado() {
@@ -2182,12 +2315,17 @@ $("#b-dialogo").onclick = () => { aviso("#car-msg", "warn", "Se ha abierto una v
 $("#b-ruta").onclick = () => usarCarpeta($("#ruta").value);
 
 /* ---------- navegación ---------- */
-$$("nav button").forEach(b => b.onclick = () => {
-  $$("nav button").forEach(x => x.classList.toggle("on", x === b));
-  $$("section[data-p]").forEach(s => s.hidden = s.dataset.p !== b.dataset.v);
-  if (b.dataset.v === "reg") $("#reg-go").click();
-  else if (b.dataset.v !== "prep") refrescar().catch(() => {});
+function irA(v) {
+  $$("nav button").forEach(x => x.classList.toggle("on", x.dataset.v === v));
+  $$("section[data-p]").forEach(s => s.hidden = s.dataset.p !== v);
+  if (v === "reg") $("#reg-go").click();
+  else if (!["prep", "seg"].includes(v)) refrescar().then(() => { if (v === "tarea") { pintarCarpetas(); rellenarListas(); } }).catch(() => {});
   window.scrollTo(0, 0);
+}
+$$("nav button").forEach(b => b.onclick = () => {
+  if (b.dataset.v === "tarea" && (!T || !T.propia)) nuevaTarea();
+  if (b.dataset.v === "casos") cargarCasos();
+  irA(b.dataset.v);
 });
 function irPreparacion() { $('nav button[data-v="prep"]').click(); }
 /* Devuelve true solo si la conexión con el modelo está comprobada y hay carpeta; si no, explica qué falta en una ventana. */
@@ -2215,7 +2353,7 @@ async function listo() {
 }
 /* Estado visible de los ejercicios mientras no se haya comprobado la conexión */
 function pintarPendiente() {
-  ["#e1-go", "#e2-go", "#e3-go", "#e4-go"].forEach(id => { const b = $(id); b.classList.toggle("pend", !modeloOk); b.title = modeloOk ? "" : "Antes hay que probar la conexión (Preparación)"; });
+  ["#e1-go", "#e2-go", "#e3-go", "#e4-go", "#t-go"].forEach(id => { const b = $(id); b.classList.toggle("pend", !modeloOk); b.title = modeloOk ? "" : "Antes hay que probar la conexión (Preparación)"; });
   $$(".cn").forEach(x => x.hidden = modeloOk);
 }
 ['e1', 'e2', 'e3', 'e4'].forEach(k => {
@@ -2249,7 +2387,7 @@ $("#e1-go").onclick = async () => {
 
 /* ---------- guardar con confirmación ---------- */
 async function guardarConConfirmacion(nombre, contenido, motivo) {
-  const cuerpo = `<p>El archivo se guardará en la carpeta de trabajo:<br><code>${esc(E.carpeta)}</code></p>
+  const cuerpo = `<p>El archivo se guardará en la carpeta ${E.salida ? "de salida" : "de trabajo"}:<br><code>${esc(E.salida || E.carpeta)}</code></p>
      <label class="l" for="dlg-nom">Nombre del archivo</label><input type="text" id="dlg-nom" value="${esc(nombre)}" spellcheck="false">
      <div id="dlg-ex"></div>
      <p class="hint">Vista previa (primeras líneas):</p><div class="out" style="max-height:200px">${esc(contenido.slice(0, 1500))}${contenido.length > 1500 ? "\n…" : ""}</div>`;
@@ -2391,9 +2529,281 @@ $("#e4-go").onclick = async () => {
   ocupado("#e4-go", "#e4-st", false);
 };
 
+
+/* ---------- ajustes del modelo ---------- */
+const AJ = [
+  ["temperatura", "Temperatura", 0, 2, 0.05, 0.2, true, "Cuánta libertad tiene el modelo: cerca de 0 responde siempre lo más probable (ideal para extraer datos); valores altos son más variados y creativos."],
+  ["top_p", "Top-p", 0.05, 1, 0.05, 0.9, true, "Limita las palabras candidatas a las más probables que suman este porcentaje: bajarlo da respuestas más previsibles."],
+  ["max_tokens", "Longitud máxima", 50, 8000, 50, 1200, true, "Tope de longitud de cada respuesta (unas 3 palabras ≈ 4 «tokens»). Si las respuestas salen cortadas, súbalo."],
+  ["semilla", "Semilla", 0, 9999, 1, 42, true, "Un número que fija el «azar»: con la misma semilla y temperatura baja, repetir la tarea tiende a dar el mismo resultado (útil para clase)."],
+  ["top_k", "Top-k", 1, 200, 1, 40, false, "El modelo elige solo entre las k palabras más probables: más bajo = más conservador."],
+  ["repeat_penalty", "Penalización de repetición", 1, 2, 0.05, 1.1, false, "Desanima al modelo a repetir frases; 1 = sin penalización, valores altos pueden empeorar el texto."],
+  ["num_ctx", "Ventana de contexto", 2048, 32768, 2048, 8192, false, "Cuánto texto «ve» el modelo a la vez (instrucciones + archivo + respuesta). Más ventana gasta más memoria."]];
+const AJ_PRE = [["Extracción y cálculo (0)", {temperatura: 0.0}], ["Resumen (0,3)", {temperatura: 0.3}], ["Redacción (0,6)", {temperatura: 0.6}], ["Creativo (0,9)", {temperatura: 0.9}]];
+let ajValores = {};
+function pintarAjustes() {
+  $("#aj-filas").innerHTML = AJ.map(([k, nom, mn, mx, paso, ini, gen, ex]) => {
+    const v = ajValores[k]; const auto = v === null || v === undefined;
+    return `<div class="aj" data-k="${k}"><label for="aj-${k}">${nom} <span class="tag">${gen ? "general" : "según el programa"}</span></label>
+      <input type="range" id="aj-${k}" min="${mn}" max="${mx}" step="${paso}" value="${auto ? ini : v}"${auto ? " disabled" : ""}>
+      <div><output id="ao-${k}">${auto ? "Auto" : v}</output><label class="auto"><input type="checkbox" data-auto="${k}"${auto ? " checked" : ""}> Auto</label></div>
+      <p class="ex">${ex}</p></div>`;
+  }).join("");
+  $$("#aj-filas input[type=range]").forEach(r => r.oninput = () => { const k = r.id.slice(3); ajValores[k] = +r.value; $("#ao-" + k).textContent = r.value; guardarAjustes(); });
+  $$("#aj-filas [data-auto]").forEach(c => c.onchange = () => { const k = c.dataset.auto; const r = $("#aj-" + k); r.disabled = c.checked; ajValores[k] = c.checked ? null : +r.value; $("#ao-" + k).textContent = c.checked ? "Auto" : r.value; guardarAjustes(); });
+  avisoAjustes();
+}
+function avisoAjustes() {
+  const p = $("#prov").value;
+  const sin = {ollama: "Ollama <b>ignora «Top-k» y «Ventana de contexto»</b> cuando se le habla por la vía compatible que usa este asistente (la ventana se fija en su propia configuración o con un Modelfile). Temperatura, top-p, longitud y semilla sí se aplican.",
+    lmstudio: "LM Studio aplica temperatura, top-p, top-k, longitud, semilla y penalización. La <b>ventana de contexto</b> se fija al cargar el modelo en LM Studio, no desde aquí.",
+    msty: "Msty y Jan <b>pueden ignorar</b> Top-k, penalización y ventana de contexto según su versión; si no nota efecto, cámbielos en el propio programa.",
+    jan: "Msty y Jan <b>pueden ignorar</b> Top-k, penalización y ventana de contexto según su versión; si no nota efecto, cámbielos en el propio programa.",
+    otro: "Los servidores basados en llama.cpp suelen aceptar Top-k y penalización; la ventana de contexto se fija al arrancar el servidor."}[p] || "";
+  $("#aj-aviso").innerHTML = `<div class="note"><b>Aviso sin tecnicismos:</b> los ajustes marcados «general» funcionan en todos los programas. Los marcados «según el programa» se envían, pero el programa puede ignorarlos sin avisar. ${sin}</div>`;
+}
+let ajTimer;
+function guardarAjustes() {
+  clearTimeout(ajTimer);
+  ajTimer = setTimeout(async () => {
+    try { await api("/api/ajustes", {ajustes: ajValores}); $("#aj-st").textContent = "Ajustes guardados."; } catch (e) { $("#aj-st").textContent = e.message; }
+  }, 300);
+}
+$("#aj-pre").innerHTML = AJ_PRE.map((p, i) => `<button class="btn sm" type="button" data-i="${i}">${esc(p[0])}</button>`).join("");
+$("#aj-pre").onclick = e => { const b = e.target.closest("button"); if (!b) return; Object.assign(ajValores, AJ_PRE[b.dataset.i][1]); pintarAjustes(); guardarAjustes(); };
+$("#aj-reset").onclick = () => { ajValores = {}; AJ.forEach(a => ajValores[a[0]] = null); pintarAjustes(); guardarAjustes(); };
+$("#prov").addEventListener("change", avisoAjustes);
+
+/* ---------- carpetas por función ---------- */
+const ROLES = [["entrada", "Entrada", "Los archivos que se procesan (inputs)."], ["contexto", "Contexto (opcional)", "Material de referencia: políticas, glosarios, plantillas, criterios."], ["salida", "Salida (opcional)", "Dónde se guardan los resultados. Si no elige una, se usa la de entrada."]];
+function pintarCarpetas() {
+  const val = {entrada: E.carpeta, contexto: E.contexto, salida: E.salida};
+  const tecleado = {}; $$("[data-ruta]").forEach(i => tecleado[i.dataset.ruta] = i.value);
+  $("#t-carpetas").innerHTML = ROLES.map(([r, nom, ayuda]) => `<div class="carp"><div><b>${nom}</b><div class="hint">${ayuda}</div></div>
+    <div><div class="ruta">${val[r] ? `<code>${esc(val[r])}</code>` : '<span class="hint">sin elegir</span>'}</div>
+    <div class="row" style="margin-top:6px"><input type="text" data-ruta="${r}" placeholder="Pegue aquí una ruta" style="flex:1;min-width:200px"><button class="btn sm" type="button" data-usar="${r}">Usar</button><button class="btn sm" type="button" data-elegir="${r}">Elegir…</button>${val[r] ? `<button class="btn sm" type="button" data-abrir="${r}">Abrir</button>` : ""}</div></div></div>`).join("");
+  $$("[data-ruta]").forEach(i => { if (tecleado[i.dataset.ruta]) i.value = tecleado[i.dataset.ruta]; });
+  const ex = []; if (E.contexto) ex.push("Contexto: " + E.contexto); if (E.salida) ex.push("Salida: " + E.salida);
+  $("#b-extra").textContent = ex.join("  ·  ");
+}
+document.addEventListener("click", async e => {
+  const u = e.target.closest("[data-usar]"), el = e.target.closest("[data-elegir]"), ab = e.target.closest("[data-abrir]");
+  try {
+    if (u) { await api("/api/carpeta", {ruta: $(`[data-ruta=${u.dataset.usar}]`).value, rol: u.dataset.usar}); await estado(); }
+    if (el) { aviso("#t-st", "", ""); const r = await api("/api/carpeta/dialogo", {rol: el.dataset.elegir}); if (!r.cancelado) await estado(); }
+    if (ab) await abrirCarpeta(ab.dataset.abrir === "entrada" ? "" : ab.dataset.abrir);
+  } catch (err) { await dialogo("Carpeta no válida", `<div class="note">${esc(err.message)}</div>`, [["Aceptar", true, "dark"]]); }
+});
+
+/* ---------- biblioteca de casos ---------- */
+let CAT = {temas: [], casos: []}, temaSel = "", T = null, TF = [], KPI = null;
+const NOM_TIPO = {archivos_csv: "Archivos → CSV", csv_filas: "CSV → CSV", archivos_informe: "Archivos → textos", conjunto_informe: "Conjunto → informe", corregir: "Corregir archivo"};
+async function cargarCasos() {
+  try { CAT = await api("/api/casos"); } catch (e) { $("#c-aviso").innerHTML = `<div class="note">${esc(e.message)}</div>`; return; }
+  $("#c-aviso").innerHTML = CAT.aviso ? `<div class="note warn">${esc(CAT.aviso)}</div>` : "";
+  const ts = CAT.temas.filter(t => CAT.casos.some(c => c.tema === t.id));
+  $("#c-temas").innerHTML = `<button class="chipf" type="button" aria-pressed="${!temaSel}" data-t="">Todos (${CAT.casos.length})</button>` +
+    ts.map(t => `<button class="chipf" type="button" aria-pressed="${temaSel === t.id}" data-t="${esc(t.id)}">${esc(t.nombre)} (${CAT.casos.filter(c => c.tema === t.id).length})</button>`).join("");
+  const lista = CAT.casos.filter(c => !temaSel || c.tema === temaSel).sort((a, b) => (b.destacado ? 1 : 0) - (a.destacado ? 1 : 0));
+  $("#c-lista").innerHTML = lista.map(c => { const tm = CAT.temas.find(t => t.id === c.tema);
+    return `<article class="card${c.destacado ? " dest" : ""}"><div>${c.destacado ? '<span class="tag red">Destacado</span>' : ""}<span class="tag">${esc(tm ? tm.nombre : c.tema)}</span></div>
+      <h3>${esc(c.titulo)}</h3><p>${esc(c.objetivo || "")}</p>
+      <p class="hint"><b>Entrada:</b> ${esc(c.entrada || "—")}<br><b>Salida:</b> ${esc(c.salida || "—")}<br><b>Tipo:</b> ${esc(NOM_TIPO[c.tipo] || c.tipo)}</p>
+      <div class="pie"><button class="btn sm red" type="button" data-caso="${esc(c.id)}">Usar este caso</button></div></article>`; }).join("") || '<p class="hint">No hay casos en esta temática.</p>';
+}
+$("#c-temas").onclick = e => { const b = e.target.closest("[data-t]"); if (b) { temaSel = b.dataset.t; cargarCasos(); } };
+$("#c-lista").onclick = e => { const b = e.target.closest("[data-caso]"); if (b) abrirCaso(b.dataset.caso); };
+function campoALinea(c) { return [c.clave, c.titulo, c.ayuda].join(" | "); }
+function nuevaTarea() { T = {id: "", titulo: "", tipo: "archivos_csv", instrucciones: "", campos: [], skill: null, contexto: [], propia: true}; rellenarTarea(); }
+function abrirCaso(id) {
+  const c = CAT.casos.find(x => x.id === id); if (!c) return;
+  T = JSON.parse(JSON.stringify(c)); T.propia = id.startsWith("propia_"); if (T.skill_incluida) T.skill = T.skill_incluida;
+  rellenarTarea(); irA("tarea");
+  if (T.propia && c.carpetas) usarCarpetasGuardadas(c.carpetas);
+}
+async function usarCarpetasGuardadas(c) {
+  for (const r of ["entrada", "contexto", "salida"]) if (c[r]) { try { await api("/api/carpeta", {ruta: c[r], rol: r}); } catch (e) { /* carpeta que ya no existe: se ignora */ } }
+  await estado(); rellenarListas();
+}
+function rellenarTarea() {
+  $("#t-kk").textContent = T.propia ? "Mi tarea" : "Caso de la biblioteca";
+  $("#t-titulo").textContent = T.titulo || "Configura tu propia tarea";
+  $("#t-obj").textContent = T.objetivo || "Escriba sus instrucciones, elija las carpetas de entrada, contexto y salida, y guarde la configuración para reutilizarla.";
+  $("#t-aviso").innerHTML = T.aviso ? `<div class="note warn"><b>Atención:</b> ${esc(T.aviso)}</div>` : "";
+  $("#t-tit").value = T.titulo || ""; $("#t-obj-in").value = T.objetivo || ""; $("#t-tipo").value = T.tipo; $("#t-ins").value = T.instrucciones || "";
+  $("#t-campos").value = (T.campos || []).map(campoALinea).join("\n"); $("#t-col").value = T.columna_texto || "";
+  $("#t-sal").value = T.archivo_salida || (T.tipo.includes("csv") ? "resultado.csv" : "resultado.md");
+  $("#t-ejemplo").hidden = !(T.ejemplo && T.ejemplo.tiene !== false && !T.propia); $("#t-ejemplo-st").textContent = "";
+  $("#t-borrar").hidden = !(T.propia && T.id);
+  pintarSkill(); adaptarTipo(); pintarCarpetas(); rellenarListas(); $("#t-out").innerHTML = ""; TF = []; KPI = null;
+}
+function adaptarTipo() {
+  const tp = $("#t-tipo").value;
+  $("#t-campos-box").hidden = !["archivos_csv", "csv_filas"].includes(tp);
+  $("#t-col-box").hidden = tp !== "csv_filas"; $("#t-csv-box").hidden = tp !== "csv_filas"; $("#t-ent-files-box").hidden = tp === "csv_filas";
+  if (tp === "corregir") $("#t-ent-files-box label.l").textContent = "Archivo que se va a corregir (marque uno)"; else $("#t-ent-files-box label.l").textContent = "Archivos de la carpeta de entrada";
+}
+$("#t-tipo").onchange = () => { adaptarTipo(); if (!$("#t-sal").value || /^resultado\./.test($("#t-sal").value)) $("#t-sal").value = $("#t-tipo").value.includes("csv") ? "resultado.csv" : "resultado.md"; };
+function rellenarListas() {
+  if (!$("#t-files")) return;
+  const leg = (E.archivos || []).filter(a => a.legible && !a.nombre.startsWith("_"));
+  $("#t-files").innerHTML = leg.length ? leg.map(a => `<label><input type="checkbox" value="${esc(a.nombre)}"${(T.extra || []).includes("cabeceras_correo") ? (a.correo ? " checked" : "") : (/^LEEME/i.test(a.nombre) || (/\.(csv|tsv)$/i.test(a.nombre) && $("#t-tipo").value !== "csv_filas") ? "" : " checked")}><span class="nom">${esc(a.nombre)}</span><em>${kb(a.bytes)}</em>${botonVer(a)}</label>`).join("")
+    : `<p class="hint" style="padding:10px 12px;margin:0">${E.carpeta ? "No hay archivos adecuados en la carpeta de entrada." : "Elija la carpeta de entrada (arriba) o pulse «Crear datos de ejemplo»."}</p>`;
+  const csvs = leg.filter(a => /\.(csv|tsv)$/i.test(a.nombre));
+  $("#t-csv").innerHTML = csvs.map(a => `<option>${esc(a.nombre)}</option>`).join("") || "<option value=''>— no hay CSV en la carpeta —</option>";
+  const cx = (E.archivos_contexto || []).filter(a => a.legible);
+  $("#t-ctx-box").hidden = !E.contexto;
+  const sug = (T && T.contexto_sugerido) || (T && T.contexto) || [];
+  $("#t-ctx").innerHTML = cx.length ? cx.map(a => `<label><input type="checkbox" value="${esc(a.nombre)}"${sug.includes(a.nombre) || !sug.length ? " checked" : ""}><span class="nom">${esc(a.nombre)}</span><em>${kb(a.bytes)}</em></label>`).join("") : '<p class="hint" style="padding:10px 12px;margin:0">La carpeta de contexto no tiene archivos legibles.</p>';
+}
+$("#t-all").onclick = () => $$("#t-files input").forEach(x => x.checked = true);
+$("#t-none").onclick = () => $$("#t-files input").forEach(x => x.checked = false);
+$("#t-ejemplo").onclick = async () => {
+  try {
+    const r = await api("/api/caso/ejemplo", {id: T.id}); await estado(); rellenarListas();
+    if (T.skill_incluida) { T.skill = T.skill_incluida; pintarSkill(); }
+    $("#t-ejemplo-st").innerHTML = `✓ Datos de ejemplo creados en <code>${esc(r.carpeta)}</code>${r.contexto ? " (y contexto en <code>" + esc(r.contexto) + "</code>)" : ""}. Todo es ficticio.`;
+  } catch (e) { $("#t-ejemplo-st").textContent = e.message; }
+};
+/* skill */
+function pintarSkill() {
+  $("#t-skill-q").hidden = !T.skill;
+  $("#t-skill-info").innerHTML = T.skill ? `<div class="note ok"><b>Skill cargada: ${esc(T.skill.nombre)}</b> · ${(T.skill.cuerpo || "").length + (T.skill.referencias || []).reduce((a, r) => a + r.texto.length, 0)} caracteres · ${(T.skill.referencias || []).length} archivo(s) de apoyo${(T.skill.referencias || []).length ? ": " + (T.skill.referencias || []).map(r => esc(r.nombre)).join(", ") : ""}.${T.skill_avisos ? "<br>" + T.skill_avisos.map(esc).join("<br>") : ""}
+    <details class="ayuda"><summary>Ver el texto de la skill que se enviará al modelo</summary><div class="out">${esc(T.skill.cuerpo)}</div></details></div>` : "";
+}
+$("#t-skill-q").onclick = () => { T.skill = null; T.skill_avisos = null; $("#t-skill").value = ""; pintarSkill(); };
+$("#t-skill").onchange = async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer()); let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    const r = await api("/api/skill/importar", {nombre: f.name, contenido: btoa(bin)});
+    T.skill = {nombre: r.nombre, cuerpo: r.cuerpo, referencias: r.referencias}; T.skill_avisos = r.avisos; pintarSkill();
+  } catch (e) { $("#t-skill-info").innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+};
+/* leer el formulario */
+function leerTarea() {
+  const campos = $("#t-campos").value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const p = l.split("|").map(x => x.trim()); return {clave: p[0], titulo: p[1] || p[0], ayuda: p[2] || ""}; });
+  return {id: T.id, titulo: $("#t-tit").value.trim() || "Mi tarea", objetivo: $("#t-obj-in").value.trim(), tipo: $("#t-tipo").value, instrucciones: $("#t-ins").value, campos,
+    columna_texto: $("#t-col").value.trim(), archivo_salida: $("#t-sal").value.trim(), skill: T.skill, contexto: marcados("#t-ctx"), temperatura: T.temperatura || 0,
+    verificar_cifras: !!T.verificar_cifras, posproceso: T.posproceso || "", extra: T.extra || []};
+}
+$("#t-guardar").onclick = async () => {
+  try { const r = await api("/api/tarea/guardar", {tarea: leerTarea(), carpetas: {entrada: E.carpeta, contexto: E.contexto, salida: E.salida}});
+    T = Object.assign({}, r.tarea, {propia: true}); await cargarCasos(); $("#t-borrar").hidden = false;
+    $("#t-st").innerHTML = "✓ Tarea guardada con sus carpetas. La encontrará en la biblioteca, en «Mis tareas guardadas».";
+  } catch (e) { await dialogo("No se ha guardado", `<div class="note">${esc(e.message)}</div>`, [["Aceptar", true, "dark"]]); }
+};
+$("#t-borrar").onclick = async () => {
+  if (!(await dialogo("¿Borrar la tarea?", `<p>Se borrará <b>${esc(T.titulo)}</b> de la lista de tareas guardadas. No se borra ningún archivo de sus carpetas.</p>`, [["Cancelar", false], ["Borrar tarea", true, "red"]]))) return;
+  await api("/api/tarea/borrar", {id: T.id}); await cargarCasos(); nuevaTarea(); irA("casos");
+};
+/* ejecutar */
+let tParar = false;
+$("#t-stop").onclick = () => { tParar = true; $("#t-st").textContent = "Deteniendo al terminar el elemento actual…"; };
+const cabecerasTabla = () => { const t = leerTarea(); const ids = []; TF.forEach(f => Object.keys(f.identidad).forEach(k => { if (!ids.includes(k)) ids.push(k); }));
+  return {ids, campos: t.campos}; };
+function csvTexto(cols, filas, sep) {
+  const q = v => { v = String(v ?? ""); return new RegExp('[";\n\r' + sep + ']').test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  return [cols.map(c => q(c.titulo)).join(sep)].concat(filas.map(f => cols.map(c => q(f[c.k])).join(sep))).join("\r\n") + "\r\n";
+}
+function filasPlanas() { const {ids, campos} = cabecerasTabla(); const cols = ids.map(k => ({k, titulo: k})).concat(campos.map(c => ({k: c.clave, titulo: c.titulo})));
+  return {cols, filas: TF.map(f => Object.assign({}, f.identidad, f.campos, {_rev: (f.revisar || []).join(", ")}))}; }
+function tablaTarea() {
+  const {cols, filas} = filasPlanas(); const rev = TF.filter(f => f.revisar && f.revisar.length).length;
+  let kpi = "";
+  if (T.posproceso === "kpi_facturas") kpi = `<div class="box paso"><h3>Siguiente paso: cálculo de KPI (lo hace el programa, no el modelo)</h3>
+    <p>Revise y corrija la tabla de arriba (por ejemplo, los importes que el modelo no haya leído bien). Después, el programa suma, promedia y compara con código determinista.</p>
+    <div class="row"><button class="btn red" type="button" id="k-go">Calcular KPI de facturación</button></div><div id="k-out"></div></div>`;
+  $("#t-out").innerHTML = `<h2>Resultado (${TF.length} elementos)</h2><div class="tw"><table><thead><tr>${cols.map(c => `<th>${esc(c.titulo)}</th>`).join("")}</tr></thead><tbody>
+    ${filas.map((f, i) => `<tr>${cols.map((c, j) => `<td${j >= cols.length - T.nc ? ` contenteditable="true" data-i="${i}" data-k="${esc(c.k)}"` : ""}>${esc(f[c.k])}${j === 0 && f._rev ? `<br><span class="rev">⚠ revisar: ${esc(f._rev)}</span>` : ""}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="hint">Puede corregir las celdas de las columnas calculadas por el modelo antes de guardar. ${rev ? `<b class="rev">${rev} fila(s) marcadas para revisar:</b> el modelo no respondió con el formato pedido.` : ""}</p>
+    <div class="row"><label><input type="radio" name="tsep" value=";" checked> Separador «;» (Excel en español)</label><label><input type="radio" name="tsep" value=","> Separador «,» (R, Python, Excel en inglés)</label></div>
+    <div class="row" style="margin-top:10px"><button class="btn red" type="button" id="t-save">Guardar ${esc($("#t-sal").value || "resultado.csv")}…</button></div>${kpi}`;
+  $$("#t-out td[contenteditable]").forEach(td => td.oninput = () => { TF[td.dataset.i].campos[td.dataset.k] = td.textContent.trim(); });
+  $("#t-save").onclick = () => { const sep = ($("input[name=tsep]:checked") || {}).value || ";"; const {cols, filas} = filasPlanas(); guardarConConfirmacion($("#t-sal").value || "resultado.csv", csvTexto(cols, filas, sep), `tarea «${T.titulo}», ${TF.length} elementos`); };
+  if ($("#k-go")) $("#k-go").onclick = calcularKpi;
+}
+async function calcularKpi() {
+  try {
+    const filas = TF.map(f => Object.assign({}, f.identidad, f.campos));
+    const r = await api("/api/caso/kpi", {filas}); KPI = r;
+    const tb = (cols, fs) => `<div class="tw" style="margin:8px 0"><table class="kpi"><thead><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${fs.map(f => `<tr>${f.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    const es = (x, d = 2) => Number(x).toLocaleString("es-ES", {minimumFractionDigits: d, maximumFractionDigits: d});
+    $("#k-out").innerHTML = `<h2>Tabla de KPI</h2>${tb(["Indicador", "Valor", "Base del cálculo"], r.tabla)}
+      <h2>Por mes</h2>${tb(["Mes", "Facturas", "Total (€)", "Media (€)"], r.por_mes.map(m => [m.mes, m.n, es(m.total), es(m.media)]))}
+      <h2>Por cliente</h2>${tb(["Cliente", "Facturas", "Total (€)", "% del total"], r.por_cliente.map(c => [c.cliente, c.n, es(c.total), es(c.pct, 1)]))}
+      ${r.anomalias.length ? `<div class="note warn"><b>Incidencias para revisar (${r.anomalias.length}):</b><ul>${r.anomalias.map(a => `<li><b>${esc(a.tipo)}</b> · ${esc(a.factura)}: ${esc(a.detalle)}</li>`).join("")}</ul></div>` : '<div class="note ok">No se han detectado incidencias.</div>'}
+      <div class="note ok"><b>Estas cifras las ha calculado el programa</b> con aritmética exacta (decimales), no el modelo. Un modelo pequeño que sume «de cabeza» puede fallar sin avisar.</div>
+      <div class="row"><button class="btn" type="button" id="k-csv">Guardar los KPI (CSV)…</button><button class="btn red" type="button" id="k-res">Pedir al modelo el resumen de facturación</button><span id="k-res-st" class="hint"></span></div><div id="k-res-out"></div>`;
+    $("#k-csv").onclick = () => { const filas2 = r.tabla.map(f => ({a: f[0], b: f[1], c: f[2]})); guardarConConfirmacion("kpi_facturacion.csv", csvTexto([{k: "a", titulo: "Indicador"}, {k: "b", titulo: "Valor"}, {k: "c", titulo: "Base del cálculo"}], filas2, ";"), "KPI de facturación calculados por el programa"); };
+    $("#k-res").onclick = async () => {
+      if (!(await listo())) return; ocupado("#k-res", "#k-res-st", true, "El modelo redacta el resumen a partir de las cifras ya calculadas…");
+      try { const s = await api("/api/caso/resumen_kpi", {filas});
+        $("#k-res-out").innerHTML = `<h2>Resumen de facturación (redactado por el modelo)</h2><div class="out">${esc(s.texto)}</div>
+          ${s.cifras_no_reconocidas.length ? `<div class="note warn"><b>⚠ Cifras que no figuran en la tabla:</b> ${s.cifras_no_reconocidas.map(esc).join(", ")}. El modelo puede haberlas inventado o recalculado: no las use sin comprobarlas.</div>` : '<div class="note ok">✓ Todas las cifras del texto coinciden con la tabla calculada por el programa.</div>'}
+          <button class="btn" type="button" id="k-md">Guardar informe de facturación (.md)…</button>`;
+        $("#k-md").onclick = () => guardarConConfirmacion("resumen_facturacion.md", `# Resumen de facturación\n\n${s.texto}\n\n${r.md}\n\n> Las cifras de las tablas las ha calculado el programa; el texto inicial lo ha redactado el modelo (${E.modelo}) y debe revisarse.\n`, "informe de facturación");
+      } catch (e) { $("#k-res-out").innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+      ocupado("#k-res", "#k-res-st", false);
+    };
+  } catch (e) { $("#k-out").innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+}
+$("#t-go").onclick = async () => {
+  if (!(await listo())) return;
+  const tarea = leerTarea(), tp = tarea.tipo; T.nc = tarea.campos.length;
+  if (!tarea.instrucciones.trim()) return alert("Escriba las instrucciones para el modelo.");
+  if (tp === "corregir") {
+    const n = marcados("#t-files")[0]; if (!n) return alert("Marque el archivo que se va a corregir.");
+    irA("e3"); $("#e3-file").value = n; $("#e3-ins").value = tarea.instrucciones;
+    return aviso("#e3-out", "ok", "Instrucciones cargadas desde la tarea. Pulse <b>Proponer cambios</b>.");
+  }
+  let items = [];
+  try {
+    if (tp === "csv_filas") { const c = await api("/api/caso/csv", {nombre: $("#t-csv").value}); items = c.filas.map(f => ({tipo: "fila", fila: f})); if (c.recortado) aviso("#t-out", "warn", "El CSV tiene más de 300 filas: se procesan las 300 primeras."); }
+    else { const ns = marcados("#t-files"); if (!ns.length) return alert("Marque al menos un archivo."); if (tp === "conjunto_informe") items = ns; else items = ns.map(n => ({tipo: "archivo", nombre: n})); }
+  } catch (e) { return aviso("#t-out", "", esc(e.message)); }
+  TF = []; tParar = false; $("#t-go").disabled = true; $("#t-stop").hidden = tp === "conjunto_informe"; $("#t-prog").hidden = false; $("#t-out").innerHTML = ""; const t0 = Date.now();
+  try {
+    if (tp === "conjunto_informe") {
+      $("#t-st").innerHTML = `<span class="spin"></span> El modelo redacta el informe con ${items.length} archivo(s)…`;
+      const r = await api("/api/caso/conjunto", {tarea, nombres: items});
+      $("#t-out").innerHTML = `<h2>Informe</h2><div class="out" id="t-inf">${esc(r.texto)}</div>
+        ${r.por_partes ? '<div class="note">Los archivos eran largos: se resumió cada uno antes de redactar el informe.</div>' : ""}
+        ${tarea.verificar_cifras ? (r.cifras_no_reconocidas.length ? `<div class="note warn"><b>⚠ Cifras que no figuran en los datos:</b> ${r.cifras_no_reconocidas.map(esc).join(", ")}. Compruébelas antes de usarlas.</div>` : '<div class="note ok">✓ Todas las cifras del texto aparecen en los datos de entrada (comprobado por el programa).</div>') : ""}
+        <div class="note"><b>Compruebe:</b> ¿cada afirmación está en los archivos? ¿Se han seguido las instrucciones (formato, límite de palabras)?</div>
+        <button class="btn red" type="button" id="t-inf-save">Guardar ${esc(tarea.archivo_salida)}…</button>`;
+      $("#t-inf-save").onclick = () => guardarConConfirmacion(tarea.archivo_salida, r.texto + "\n", `tarea «${tarea.titulo}»`);
+    } else {
+      for (let i = 0; i < items.length && !tParar; i++) {
+        $("#t-st").innerHTML = `<span class="spin"></span> Elemento ${i + 1} de ${items.length}`; $("#t-prog i").style.width = (i / items.length * 100) + "%";
+        TF.push(await api("/api/caso/procesar", {tarea, item: items[i]}));
+        if (tp !== "archivos_informe") tablaTarea();
+      }
+      if (tp === "archivos_informe") {
+        const md = TF.map(f => `## ${f.identidad.archivo}\n\n${f.texto}`).join("\n\n");
+        $("#t-out").innerHTML = `<h2>Resultado (${TF.length} elementos)</h2>${TF.map(f => `<h3>${esc(f.identidad.archivo)}</h3><div class="out">${esc(f.texto)}</div>`).join("")}
+          <div class="row" style="margin-top:10px"><button class="btn red" type="button" id="t-inf-save">Guardar ${esc(tarea.archivo_salida)}…</button></div>`;
+        $("#t-inf-save").onclick = () => guardarConConfirmacion(tarea.archivo_salida, md + "\n", `tarea «${tarea.titulo}»`);
+      }
+    }
+  } catch (e) { aviso("#t-out", "", esc(e.message)); }
+  $("#t-prog i").style.width = "100%"; $("#t-st").textContent = `Terminado en ${Math.round((Date.now() - t0) / 1000)} s.` + (tParar ? " (detenido)" : "");
+  $("#t-go").disabled = false; $("#t-stop").hidden = true;
+};
+/* seguridad */
+$("#seg-go").onclick = async () => {
+  ocupado("#seg-go", "#seg-st", true, "Ejecutando comprobaciones…");
+  try { const r = await api("/api/autoprueba");
+    $("#seg-out").innerHTML = `<div class="note ${r.correctas === r.total ? "ok" : ""}"><b>${r.correctas} de ${r.total} comprobaciones correctas.</b> ${r.correctas === r.total ? "Todas las barreras responden como se espera en este equipo." : "Alguna barrera no responde como se espera: no use el asistente con datos sensibles y avise a quien lo mantiene."}</div>
+      <ul class="seg">${r.pruebas.map(p => `<li><span class="${p.ok ? "seg-ok" : "seg-no"}">${p.ok ? "✓" : "✗"}</span> ${esc(p.nombre)}${p.detalle ? ` <span class="hint">(${esc(p.detalle)})</span>` : ""}</li>`).join("")}</ul>`;
+  } catch (e) { $("#seg-out").innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+  ocupado("#seg-go", "#seg-st", false);
+};
+
 /* ---------- registro ---------- */
 $("#reg-go").onclick = async () => { try { const r = await api("/api/registro"); $("#reg-out").textContent = r.texto || "(todavía no hay acciones registradas)"; } catch (e) { $("#reg-out").textContent = e.message; } };
 
+nuevaTarea(); cargarCasos();
 estado().catch(e => document.body.insertAdjacentHTML("afterbegin", `<div class="note">${esc(e.message)}</div>`));
 </script></body></html>
 """
@@ -2431,7 +2841,7 @@ def main():
     direccion = f"http://{HOST}:{servidor.server_address[1]}/"
     linea = "=" * 66
     print(linea)
-    print(f"  ASISTENTE DE CARPETA · IA LOCAL  (versión {VERSION}, Python {sys.version.split()[0]})")
+    print(f"  BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión {VERSION}, Python {sys.version.split()[0]})")
     print(linea)
     print(f"  Abre en el navegador:  {direccion}")
     print("  (Se abrirá solo en unos segundos.)")
