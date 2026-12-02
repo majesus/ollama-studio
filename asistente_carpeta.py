@@ -47,11 +47,12 @@ import unicodedata
 import urllib.error
 import urllib.request
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.0"
+VERSION = "1.1"
 HOST = "127.0.0.1"
 PUERTOS = list(range(8765, 8776))
 DIR_SCRIPT = Path(__file__).resolve().parent
@@ -499,33 +500,40 @@ def error_legible(exc, url, modelo=""):
             "configuración de Local AI. Detalle técnico: " + str(exc)[:160])
 
 
-def ver_modelos(url):
+def ver_modelos(url, timeout=6):
     url = normalizar_url(url)
     try:
-        datos = peticion(url + "/models", timeout=6, clave=ESTADO["clave"])
+        datos = peticion(url + "/models", timeout=timeout, clave=ESTADO["clave"])
         ids = [m.get("id") for m in datos.get("data", []) if m.get("id")]
         return {"ok": True, "url": url, "modelos": sorted(ids)}
     except Exception as e1:  # Ollama antiguo: probamos su API nativa
         try:
             base = url[:-3] if url.endswith("/v1") else url
-            datos = peticion(base + "/api/tags", timeout=6)
+            datos = peticion(base + "/api/tags", timeout=timeout)
             ids = [m.get("name") for m in datos.get("models", []) if m.get("name")]
             return {"ok": True, "url": url, "modelos": sorted(ids)}
         except Exception:
             return {"ok": False, "url": url, "error": error_legible(e1, url)}
 
 
+# Puertos en los que suelen escuchar los programas de modelos locales: (puerto, clave de proveedor).
+CANDIDATOS = [(11434, "ollama"), (11435, "ollama"), (1234, "lmstudio"), (10000, "msty"), (11964, "msty"),
+              (1337, "jan"), (8080, "otro"), (4891, "otro"), (5001, "otro")]
+
+
 def detectar():
-    encontrados = []
-    for clave, p in PROVEEDORES.items():
-        if clave == "otro":
-            continue
-        for url in {p["url"], p["url"].replace("11434", "11435")}:
-            r = ver_modelos(url)
-            if r["ok"]:
-                encontrados.append({"proveedor": clave, "nombre": p["nombre"], "url": r["url"],
-                                    "modelos": r["modelos"]})
-    return encontrados
+    """Prueba los puertos habituales de Ollama, LM Studio, Msty, Jan y otros servidores locales."""
+    def probar(c):
+        puerto, clave = c
+        r = ver_modelos(f"http://127.0.0.1:{puerto}/v1", timeout=2)
+        if not r["ok"]:
+            return None
+        nombre = PROVEEDORES[clave]["nombre"] if clave != "otro" else f"Otro servidor local (puerto {puerto})"
+        return {"proveedor": clave, "nombre": nombre, "puerto": puerto, "url": r["url"], "modelos": r["modelos"]}
+    with ThreadPoolExecutor(max_workers=len(CANDIDATOS)) as ex:
+        res = [x for x in ex.map(probar, CANDIDATOS) if x]
+    res.sort(key=lambda x: (not x["modelos"], CANDIDATOS.index((x["puerto"], x["proveedor"]))))  # primero los que tienen modelos
+    return res
 
 
 def limpiar_respuesta(texto):
@@ -944,8 +952,27 @@ th{background:var(--ink);color:#fff;font:700 11px var(--mono);text-transform:upp
 .tw{max-height:460px;overflow:auto;border:1px solid var(--ink)}
 .u-Alta{color:#fff;background:var(--red);font-weight:700}.u-Media{background:#fde7c2}.u-Baja{background:#dff1e6}
 .rev{color:var(--warn);font-weight:700}
-.diff{white-space:pre-wrap;border:1px solid var(--ink);padding:14px;max-height:420px;overflow:auto;background:#fff;font-size:15px}
-.diff del{background:#ffd9d2;color:#8a1600}.diff ins{background:#d4f2dd;color:#0d5a2b;text-decoration:none}
+.diff{white-space:pre-wrap;border:1px solid var(--ink);padding:14px;max-height:460px;overflow:auto;background:#fff;font-size:16px;line-height:1.75}
+.diff ins,.chip-add{background:#c6ff00;color:#111;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;padding:1px 2px;border-radius:2px;box-shadow:0 0 0 1px #8bb000}
+.diff del,.chip-del{background:#ff9bd2;color:#111;text-decoration:line-through;text-decoration-thickness:2px;padding:1px 2px;border-radius:2px;box-shadow:0 0 0 1px #c2549a}
+.diff ins::before,.chip-add::before{content:"＋";font:900 .7em var(--mono);vertical-align:super;margin-right:2px}
+.diff del::before,.chip-del::before{content:"－";font:900 .7em var(--mono);vertical-align:super;margin-right:2px}
+.vistas{display:flex;gap:0;margin:10px 0 0;flex-wrap:wrap}
+.vistas button{border:1px solid var(--ink);background:#fff;padding:8px 14px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;margin-right:-1px}
+.vistas button[aria-pressed=true]{background:var(--ink);color:#fff}
+.ojo{border:1px solid var(--ink);background:#fff;padding:3px 9px;font:700 11px var(--mono);text-transform:uppercase;letter-spacing:.05em;min-height:30px;display:inline-flex;align-items:center;gap:6px;flex:none}
+.ojo:hover{background:var(--ink);color:#fff}.ojo[disabled]{opacity:.35;cursor:not-allowed}
+.ojo svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
+.files label{gap:10px}.files .nom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.files .fila{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--g200);font-size:15px}.files .fila em{margin-left:auto}
+#viewer{max-width:860px}#viewer pre{margin:0;white-space:pre-wrap;word-break:break-word;font:14.5px/1.6 var(--mono);background:var(--g100);border:1px solid var(--g300);padding:14px;max-height:62vh;overflow:auto}
+.cambios{border-collapse:collapse;width:100%;font-size:15px;margin-top:8px}.cambios th,.cambios td{border:1px solid var(--g300);padding:6px 9px;text-align:left}
+.cambios th{background:var(--ink);color:#fff;font:700 11px var(--mono);text-transform:uppercase}
+.ayuda{border:1px solid var(--g300);background:var(--g100);padding:0 14px;margin:10px 0}.ayuda summary{cursor:pointer;padding:11px 0;font-weight:700}
+.ayuda p,.ayuda ul{margin:0 0 10px}.ayuda ul{padding-left:20px}.ayuda li{margin:4px 0}
+.enc{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.btn.pend{border-style:dashed;opacity:.75}.btn.pend::after{content:" · falta probar conexión";font-weight:400;text-transform:none;letter-spacing:0}
+.cn{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .chat{border:1px solid var(--ink);max-height:480px;overflow:auto;padding:12px;background:var(--g100)}
 .msg{margin:8px 0;padding:10px 12px;border:1px solid var(--g300);background:#fff;white-space:pre-wrap}
 .msg.u{border-left:5px solid var(--ink)}.msg.a{border-left:5px solid var(--red)}.msg.t{font:13px var(--mono);color:var(--g700);background:#fafafa}
@@ -993,17 +1020,35 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <p class="lead">Dos comprobaciones y podrá empezar. Cuando ambas luces de arriba estén en <b style="color:var(--ok)">verde</b>, pasa al ejercicio 1.</p>
 
   <div class="box paso"><h3>1 · ¿Con qué programa ejecutas el modelo?</h3>
-    <p>Pulsa <b>Buscar automáticamente</b>. El asistente prueba Ollama, LM Studio, Msty y Jan en tu equipo.</p>
-    <div class="row"><button class="btn red" id="b-detect" type="button">Buscar automáticamente</button><span id="detect-msg" class="hint"></span></div>
+    <p>Pulsa <b>Detectar servidores locales</b>: el asistente prueba los puertos habituales de Ollama, LM Studio, Msty, Jan y otros, y rellena <b>programa, dirección y modelos</b> por ti. Lo normal es no tener que escribir nada.</p>
+    <div class="row"><button class="btn red" id="b-detect" type="button">Detectar servidores locales</button><span id="detect-msg" class="hint"></span></div>
+    <div class="enc" id="enc"></div>
     <div class="grid2">
       <div><label class="l" for="prov">Programa</label><select id="prov"></select></div>
-      <div><label class="l" for="url">Dirección del servidor</label><input type="text" id="url" spellcheck="false"></div>
+      <div><label class="l" for="url">Dirección del servidor (se rellena sola)</label><input type="text" id="url" spellcheck="false"></div>
     </div>
     <div class="grid2">
       <div><label class="l" for="mod">Modelo</label><select id="mod"><option value="">— pulsa «Ver modelos» —</option></select></div>
       <div><label class="l">&nbsp;</label><div class="row"><button class="btn" id="b-models" type="button">Ver modelos</button><button class="btn dark" id="b-test" type="button">Probar conexión</button></div></div>
     </div>
     <div id="test-msg"></div>
+    <details class="ayuda"><summary>¿Qué significa la dirección del servidor y cuándo hay que cambiarla?</summary>
+      <p>Es la «dirección postal» del programa que ejecuta el modelo. Por ejemplo, <code>http://127.0.0.1:11435/v1</code> tiene tres partes:</p>
+      <ul><li><code>127.0.0.1</code> significa «este mismo ordenador»: la conversación no sale a internet.</li>
+        <li><code>11435</code> es el número de «puerta» (puerto) por la que escucha el programa. Ollama usa normalmente el <b>11434</b>; algunas instalaciones usan el <b>11435</b>, y el resto de programas usan otros números.</li>
+        <li><code>/v1</code> es la parte que habla el «idioma estándar» que entienden casi todos los programas. La añade el asistente solo.</li></ul>
+      <p><b>¿Se detecta sola?</b> Sí: al pulsar <em>Detectar servidores locales</em> se prueban estos puertos: 11434 y 11435 (Ollama), 1234 (LM Studio), 10000 y 11964 (Msty), 1337 (Jan), y 8080, 4891 y 5001 (otros servidores). Si encuentra alguno, rellena el programa, la dirección y los modelos.</p>
+      <p><b>¿Cuándo cambiarla a mano?</b> Casi nunca. Solo si <em>Detectar</em> no encuentra nada aunque el programa esté abierto y sepas que usa otro puerto, o si has cambiado el puerto en su configuración. En ese caso escribe la dirección y pulsa <em>Ver modelos</em>.</p>
+      <p><b>Comprobación sin tecnicismos:</b> pega en el navegador la dirección con <code>/models</code> al final (por ejemplo, <code>http://127.0.0.1:11435/v1/models</code>). Si ves texto con los nombres de los modelos, el servidor funciona; si da error de conexión, el programa no está abierto o es otro puerto. <a id="a-probar" href="#" target="_blank" rel="noopener noreferrer">Abrir esa comprobación</a></p>
+    </details>
+    <details class="ayuda"><summary>«No conecta»: qué revisar según el programa</summary>
+      <ul><li><b>Ollama:</b> debe estar abierto (en Windows, su icono aparece junto al reloj). Comprueba que <code>ollama list</code> muestra modelos. Si lo arrancaste con otro puerto, usa <em>Detectar</em>.</li>
+        <li><b>LM Studio:</b> descarga y carga un modelo, abre la pestaña <em>Developer</em> y pulsa <em>Start server</em>; debe poner <em>Running</em> (puerto 1234).</li>
+        <li><b>Msty:</b> activa <em>Local AI</em> en su configuración y deja un modelo descargado.</li>
+        <li><b>Jan:</b> en <em>Settings → Local API Server</em>, pulsa <em>Start</em> (puerto 1337).</li>
+        <li><b>Antivirus, cortafuegos o VPN:</b> a veces bloquean conexiones locales; prueba a pausarlos un momento. Este asistente ignora los proxies al hablar con el modelo.</li>
+        <li><b>Detectar encuentra el programa pero «Probar conexión» falla:</b> casi siempre es que el modelo elegido no está descargado o el equipo no tiene memoria suficiente; prueba con <code>llama3.2:3b</code>.</li></ul>
+    </details>
     <p class="hint">Recomendado para clase: <code>qwen2.5:7b</code> (8 GB de RAM o más) o <code>llama3.2:3b</code> (equipos modestos). En Ollama se descargan con <code>ollama pull qwen2.5:7b</code>.</p>
   </div>
 
@@ -1014,6 +1059,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
     <label class="l" for="ruta">O escribe (pega) la ruta de la carpeta</label>
     <div class="row"><input type="text" id="ruta" placeholder="C:\Users\...\Ejercicio_IA" style="flex:1;min-width:240px"><button class="btn" id="b-ruta" type="button">Usar esta carpeta</button></div>
     <div id="car-msg"></div>
+    <div id="box-files" hidden><label class="l">Archivos de la carpeta (pulsa «Ver» para leer cualquiera)</label><div class="files" id="prep-files"></div></div>
   </div>
 
   <div class="note warn"><b>Antes de usar tus propios archivos:</b> trabaja siempre sobre <b>copias</b>, en una carpeta creada solo para el ejercicio. No uses carpetas con datos personales de terceros sin autorización. El asistente nunca borra y pide confirmación antes de guardar, pero un modelo pequeño puede equivocarse: revisa siempre el resultado.</div>
@@ -1044,9 +1090,9 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 
 <section data-p="e3" hidden>
   <div class="kk">Ejercicio 3</div><h1>Modificar un archivo, con confirmación</h1>
-  <p class="lead">El modelo <b>propone</b> una versión nueva; tú ves los cambios marcados (<del style="background:#ffd9d2">tachado</del> = se quita, <ins style="background:#d4f2dd;text-decoration:none">verde</ins> = se añade) y decide. Por defecto se guarda <b>como archivo nuevo</b>; el original queda intacto.</p>
+  <p class="lead">Antes de corregir, pulsa <b>Ver</b> para leer el archivo original. El modelo <b>propone</b> una versión nueva y tú ves los cambios marcados: <span class="chip-add">verde fluorescente y subrayado = se añade</span> <span class="chip-del">rosa fluorescente y tachado = se quita</span>. Tú decides. Por defecto se guarda <b>como archivo nuevo</b>; el original queda intacto.</p>
   <div class="grid2">
-    <div><label class="l" for="e3-file">1 · Archivo</label><select id="e3-file"></select></div>
+    <div><label class="l" for="e3-file">1 · Archivo</label><div class="row"><select id="e3-file" style="flex:1;min-width:180px"></select><button class="ojo" type="button" id="e3-ver" title="Leer el archivo original">VER</button></div></div>
     <div><label class="l" for="e3-pre">2 · Instrucción</label><select id="e3-pre"></select></div>
   </div>
   <textarea id="e3-ins" style="margin-top:8px"></textarea>
@@ -1071,6 +1117,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 </section>
 </main></div>
 
+<dialog id="viewer"><div class="dh" id="v-h"></div><div class="db"><p class="hint" id="v-m" style="margin-top:0"></p><pre id="v-t"></pre></div><div class="df"><button class="btn" type="button" id="v-cerrar">Cerrar</button></div></dialog>
 <dialog id="dlg"><div class="dh" id="dlg-h"></div><div class="db" id="dlg-b"></div><div class="df" id="dlg-f"></div></dialog>
 
 <script>
@@ -1107,7 +1154,7 @@ async function estado() {
   $("#dir-script").textContent = E.dir_script;
   if (!$("#prov").options.length) {
     $("#prov").innerHTML = Object.entries(E.proveedores).map(([k, p]) => `<option value="${k}">${esc(p.nombre)}</option>`).join("");
-    $("#prov").value = E.proveedor; $("#url").value = E.url;
+    $("#prov").value = E.proveedor; $("#url").value = E.url; actualizarComprobacion();
     if (E.modelo) $("#mod").innerHTML = `<option>${esc(E.modelo)}</option>`;
   }
   pintarEstado(); pintarArchivos();
@@ -1120,6 +1167,7 @@ function pintarEstado() {
   $("#s-car").textContent = E.carpeta ? "Carpeta: " + E.carpeta : "Carpeta: sin elegir";
   $("#s-car").title = E.carpeta || "";
   $("#barra").hidden = !E.carpeta; $("#b-ruta-txt").textContent = E.carpeta || "";
+  if (typeof pintarPendiente === "function") pintarPendiente();
 }
 async function abrirCarpeta(sub) {
   try { await api("/api/abrir", {sub: sub || ""}); } catch (e) { await dialogo("No se pudo abrir", `<div class="note">${esc(e.message)}</div><p>Ruta de la carpeta:</p><div class="out">${esc(E.carpeta)}</div>`, [["Aceptar", true, "dark"]]); }
@@ -1132,34 +1180,61 @@ async function copiarRuta() {
 $("#b-abrir").onclick = () => abrirCarpeta();
 $("#b-copiar").onclick = copiarRuta;
 function kb(n) { return n < 1024 ? n + " B" : (n / 1024).toFixed(1) + " KB"; }
+const OJO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const botonVer = (a, aviso) => a.legible
+  ? `<button type="button" class="ojo" data-ver="${esc(a.nombre)}" title="Leer «${esc(a.nombre)}»" aria-label="Ver el contenido de ${esc(a.nombre)}">${OJO}Ver</button>`
+  : `<button type="button" class="ojo" disabled title="${esc(aviso || "Este tipo de archivo no se puede leer aquí")}" aria-label="No se puede ver ${esc(a.nombre)}">${OJO}Ver</button>`;
 function pintarArchivos() {
   const leg = E.archivos.filter(a => a.legible);
   const lista = (id, filtro, marcados) => {
     const fs = leg.filter(filtro);
-    $(id).innerHTML = fs.length ? fs.map(a => `<label><input type="checkbox" value="${esc(a.nombre)}"${marcados(a) ? " checked" : ""}> ${esc(a.nombre)}<em>${kb(a.bytes)}</em></label>`).join("")
+    $(id).innerHTML = fs.length ? fs.map(a => `<label><input type="checkbox" value="${esc(a.nombre)}"${marcados(a) ? " checked" : ""}><span class="nom">${esc(a.nombre)}</span><em>${kb(a.bytes)}</em>${botonVer(a)}</label>`).join("")
       : `<p class="hint" style="padding:10px 12px;margin:0">${E.carpeta ? "No hay archivos adecuados en la carpeta." : "Primero elige una carpeta en «Preparación»."}</p>`;
   };
   lista("#e1-files", a => true, (a) => a.nombre === (leg.find(x => x.correo) || {}).nombre);
   lista("#e2-files", a => a.correo, a => true);
   const ed = leg.filter(a => !a.nombre.startsWith("_"));
   $("#e3-file").innerHTML = ed.map(a => `<option${a.nombre === "nota_reunion.txt" ? " selected" : ""}>${esc(a.nombre)}</option>`).join("") || "<option value=''>— sin archivos —</option>";
+  $("#box-files").hidden = !E.carpeta;
+  $("#prep-files").innerHTML = E.archivos.length ? E.archivos.map(a => `<div class="fila"><span class="nom">${esc(a.nombre)}</span><em>${kb(a.bytes)} · ${esc(a.modificado)}</em>${botonVer(a, a.bytes > 400000 ? "Archivo demasiado grande para leerlo aquí" : "Este tipo de archivo no se puede leer aquí (solo texto, .eml y .docx)")}</div>`).join("")
+    : '<p class="hint" style="padding:10px 12px;margin:0">La carpeta está vacía.</p>';
 }
+async function verArchivo(nombre) {
+  try {
+    const r = await api("/api/leer", {nombre});
+    $("#v-h").textContent = nombre;
+    $("#v-m").textContent = "Solo lectura: nada de lo que ves aquí se modifica." + (r.recortado ? " Se muestra el principio del archivo (es muy largo)." : "");
+    $("#v-t").textContent = r.texto || "(el archivo está vacío)";
+    $("#viewer").showModal(); $("#v-t").scrollTop = 0;
+  } catch (e) { await dialogo("No se puede leer", `<div class="note">${esc(e.message)}</div>`, [["Aceptar", true, "dark"]]); }
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-ver]"); if (b) { e.preventDefault(); e.stopPropagation(); verArchivo(b.dataset.ver); } });
+$("#v-cerrar").onclick = () => $("#viewer").close();
+$("#e3-ver").onclick = () => { const n = $("#e3-file").value; if (n) verArchivo(n); else alert("No hay ningún archivo seleccionado."); };
 async function refrescar() { const r = await api("/api/archivos"); E.archivos = r.archivos; pintarArchivos(); }
 
 /* ---------- preparación ---------- */
-$("#prov").onchange = () => { $("#url").value = E.proveedores[$("#prov").value].url; $("#mod").innerHTML = '<option value="">— pulsa «Ver modelos» —</option>'; modeloOk = false; };
+$("#prov").onchange = () => { $("#url").value = E.proveedores[$("#prov").value].url; actualizarComprobacion(); $("#mod").innerHTML = '<option value="">— pulsa «Ver modelos» —</option>'; modeloOk = false; };
+function aplicarServidor(f) {
+  $("#prov").value = f.proveedor; $("#url").value = f.url; llenarModelos(f.modelos); actualizarComprobacion();
+  aviso("#test-msg", "ok", `<b>${esc(f.nombre)} responde en ${esc(f.url)}.</b> ${f.modelos.length ? "Elige el modelo y pulsa «Probar conexión»." : "Está abierto pero no tiene modelos descargados: descarga uno (por ejemplo, <code>ollama pull qwen2.5:7b</code>) y pulsa «Ver modelos»."}`);
+}
+function actualizarComprobacion() { $("#a-probar").href = ($("#url").value || "").replace(/\/+$/, "") + "/models"; }
+$("#url").addEventListener("input", actualizarComprobacion);
 $("#b-detect").onclick = async () => {
-  ocupado("#b-detect", "#detect-msg", true, "Buscando…");
+  ocupado("#b-detect", "#detect-msg", true, "Buscando servidores locales…");
+  $("#enc").innerHTML = "";
   try {
     const r = await api("/api/detectar"); ocupado("#b-detect", "#detect-msg", false);
-    if (!r.encontrados.length) { $("#detect-msg").innerHTML = ""; aviso("#test-msg", "", "<b>No he encontrado ningún programa de modelos abierto.</b> Abre Ollama (o LM Studio con el servidor iniciado, o Msty) y vuelve a pulsar. Si usas otro puerto, escribe la dirección a mano."); return; }
+    if (!r.encontrados.length) { $("#detect-msg").textContent = "No se ha encontrado ninguno."; aviso("#test-msg", "warn", "<b>No he encontrado ningún programa de modelos abierto.</b> Revisa tres puntos: 1) el programa está abierto (Ollama junto al reloj; LM Studio con el servidor en <em>Running</em>; Msty con <em>Local AI</em> activo); 2) tiene al menos un modelo descargado; 3) vuelve a pulsar «Detectar». Si usa un puerto poco habitual, abre «¿Qué significa la dirección…?» más abajo."); return; }
     const f = r.encontrados[0];
-    $("#prov").value = f.proveedor; $("#url").value = f.url; llenarModelos(f.modelos);
-    $("#detect-msg").textContent = "Encontrado: " + r.encontrados.map(x => `${x.nombre} (${x.modelos.length} modelos)`).join(" · ");
-    aviso("#test-msg", "ok", `<b>${esc(f.nombre)} responde en ${esc(f.url)}.</b> Elige el modelo y pulsa «Probar conexión».`);
+    $("#detect-msg").textContent = r.encontrados.length === 1 ? `Encontrado: ${f.nombre}, puerto ${f.puerto}.` : `Encontrados ${r.encontrados.length} servidores. He elegido el primero; puedes cambiar:`;
+    if (r.encontrados.length > 1) { $("#enc").innerHTML = r.encontrados.map((x, i) => `<button class="btn sm" type="button" data-srv="${i}">${esc(x.nombre)} · puerto ${x.puerto} · ${x.modelos.length} modelos</button>`).join(""); $("#enc").onclick = ev => { const bt = ev.target.closest("[data-srv]"); if (bt) aplicarServidor(r.encontrados[bt.dataset.srv]); }; }
+    aplicarServidor(f);
   } catch (e) { ocupado("#b-detect", "#detect-msg", false); aviso("#test-msg", "", esc(e.message)); }
 };
 function llenarModelos(ms) {
+  modeloOk = false;
   const pref = ["qwen2.5:7b", "llama3.1:8b", "qwen2.5:3b", "llama3.2:3b", "gemma3:4b", "mistral:7b"];
   const elegido = ms.includes(E.modelo) ? E.modelo : pref.find(p => ms.includes(p)) || ms.find(m => !/embed/i.test(m)) || "";
   $("#mod").innerHTML = ms.length ? ms.map(m => `<option${m === elegido ? " selected" : ""}>${esc(m)}</option>`).join("") : '<option value="">(no hay modelos: descarga uno)</option>';
@@ -1169,17 +1244,22 @@ $("#b-models").onclick = async () => {
     aviso("#test-msg", "ok", `${r.modelos.length} modelos encontrados. Elige uno y pulsa «Probar conexión».`); }
   catch (e) { aviso("#test-msg", "", esc(e.message)); }
 };
-$("#b-test").onclick = async () => {
+async function probarConexion() {
+  if (!$("#mod").value) { aviso("#test-msg", "warn", "<b>Falta elegir el modelo.</b> Pulsa «Detectar servidores locales» (o «Ver modelos») y elige uno de la lista."); return false; }
   ocupado("#b-test", null, true);
-  aviso("#test-msg", "", "");
   $("#test-msg").innerHTML = '<p class="hint"><span class="spin"></span> Enviando una pregunta de prueba. La primera vez el modelo tarda en cargarse (hasta 1–2 minutos)…</p>';
+  let ok = false;
   try {
     await api("/api/configurar", {proveedor: $("#prov").value, url: $("#url").value, modelo: $("#mod").value});
-    const r = await api("/api/probar"); modeloOk = true; await estado();
+    const r = await api("/api/probar"); modeloOk = true; ok = true; await estado();
     aviso("#test-msg", "ok", `<b>✓ Conexión correcta.</b> El modelo respondió «${esc(r.respuesta)}» en ${r.segundos} s.`);
   } catch (e) { modeloOk = false; await estado(); aviso("#test-msg", "", esc(e.message)); }
   ocupado("#b-test", null, false);
-};
+  return ok;
+}
+$("#b-test").onclick = probarConexion;
+$("#mod").addEventListener("change", () => { modeloOk = false; pintarEstado(); });
+$("#url").addEventListener("input", () => { modeloOk = false; pintarEstado(); });
 async function usarCarpeta(ruta, extra) {
   try {
     const r = ruta === "ejemplo" ? await api("/api/carpeta/ejemplo") : ruta === "dialogo" ? await api("/api/carpeta/dialogo") : await api("/api/carpeta", {ruta});
@@ -1202,11 +1282,40 @@ $$("nav button").forEach(b => b.onclick = () => {
   else if (b.dataset.v !== "prep") refrescar().catch(() => {});
   window.scrollTo(0, 0);
 });
-function listo() {
-  if (!E.modelo) { alert("Antes, elige y prueba un modelo en «Preparación»."); return false; }
-  if (!E.carpeta) { alert("Antes, elige una carpeta en «Preparación»."); return false; }
+function irPreparacion() { $('nav button[data-v="prep"]').click(); }
+/* Devuelve true solo si la conexión con el modelo está comprobada y hay carpeta; si no, explica qué falta en una ventana. */
+async function listo() {
+  if (!modeloOk) {
+    const hay = !!$("#mod").value;
+    const r = await dialogo("Primero hay que probar la conexión",
+      `<p>Los ejercicios necesitan que el modelo responda, y todavía <b>no se ha comprobado</b> la conexión.</p>
+       <ol><li>Ve a <em>Preparación</em>.</li><li>Pulsa <b>Detectar servidores locales</b> y elige un modelo.</li><li>Pulsa <b>Probar conexión</b> y espera el aviso verde «✓ Conexión correcta».</li></ol>
+       ${hay ? "<p>Ya hay un modelo elegido: puedo probar la conexión ahora mismo y seguir con tu ejercicio.</p>" : "<p>Todavía no hay ningún modelo elegido, así que antes hay que ir a <em>Preparación</em>.</p>"}`,
+      hay ? [["Ir a Preparación", "ir"], ["Probar conexión ahora y continuar", "probar", "red"]] : [["Cancelar", null], ["Ir a Preparación", "ir", "red"]]);
+    if (r === "ir") { irPreparacion(); return false; }
+    if (r !== "probar") return false;
+    if (!(await probarConexion())) {
+      await dialogo("La conexión no se ha podido comprobar", `<p>Revisa el mensaje de <em>Preparación</em>: ahí se explica qué falla (programa cerrado, modelo no descargado…).</p>`, [["Ir a Preparación", true, "red"]]);
+      irPreparacion(); return false;
+    }
+  }
+  if (!E.carpeta) {
+    const r = await dialogo("Falta elegir la carpeta", `<p>Elige la carpeta de trabajo en <em>Preparación</em>. Para practicar, pulsa <b>Crear y usar la carpeta de ejemplo</b>.</p>`, [["Cancelar", null], ["Ir a Preparación", "ir", "red"]]);
+    if (r === "ir") irPreparacion();
+    return false;
+  }
   return true;
 }
+/* Estado visible de los ejercicios mientras no se haya comprobado la conexión */
+function pintarPendiente() {
+  ["#e1-go", "#e2-go", "#e3-go", "#e4-go"].forEach(id => { const b = $(id); b.classList.toggle("pend", !modeloOk); b.title = modeloOk ? "" : "Antes hay que probar la conexión (Preparación)"; });
+  $$(".cn").forEach(x => x.hidden = modeloOk);
+}
+['e1', 'e2', 'e3', 'e4'].forEach(k => {
+  const lead = document.querySelector(`section[data-p=${k}] .lead`);
+  lead.insertAdjacentHTML("afterend", '<div class="note warn cn" role="status"><b>Pendiente:</b> la conexión con el modelo todavía no está comprobada. <button type="button" class="btn sm" data-pc>Probar conexión ahora</button></div>');
+});
+document.addEventListener("click", async e => { if (e.target.closest("[data-pc]")) { if (!$("#mod").value) irPreparacion(); else if (!(await probarConexion())) irPreparacion(); } });
 const marcados = id => $$(id + " input:checked").map(x => x.value);
 
 /* ---------- ejercicio 1 ---------- */
@@ -1217,7 +1326,7 @@ const P1 = [["Resumen", "Resume este correo en tres frases: quién escribe, qué
 $("#e1-presets").innerHTML = P1.map((p, i) => `<button class="btn" type="button" data-i="${i}">${esc(p[0])}</button>`).join("");
 $("#e1-presets").onclick = e => { const b = e.target.closest("button"); if (b) $("#e1-q").value = P1[b.dataset.i][1]; };
 $("#e1-go").onclick = async () => {
-  if (!listo()) return; const ns = marcados("#e1-files");
+  if (!(await listo())) return; const ns = marcados("#e1-files");
   ocupado("#e1-go", "#e1-st", true);
   try {
     const r = await api("/api/ej/preguntar", {nombres: ns, pregunta: $("#e1-q").value});
@@ -1278,7 +1387,7 @@ function tablaCorreos() {
   };
 }
 $("#e2-go").onclick = async () => {
-  if (!listo()) return; const ns = marcados("#e2-files"); if (!ns.length) return alert("Marca al menos un correo.");
+  if (!(await listo())) return; const ns = marcados("#e2-files"); if (!ns.length) return alert("Marca al menos un correo.");
   const cats = $("#e2-cat").value.split(","); filas = []; parar = false;
   $("#e2-go").disabled = true; $("#e2-stop").hidden = false; $("#e2-prog").hidden = false; $("#e2-out").innerHTML = "";
   const t0 = Date.now();
@@ -1303,18 +1412,32 @@ $("#e3-pre").innerHTML = P3.map((p, i) => `<option value="${i}">${esc(p[0])}</op
 $("#e3-ins").value = P3[0][1];
 $("#e3-pre").onchange = () => $("#e3-ins").value = P3[$("#e3-pre").value][1];
 $("#e3-go").onclick = async () => {
-  if (!listo()) return; const nombre = $("#e3-file").value; if (!nombre) return;
+  if (!(await listo())) return; const nombre = $("#e3-file").value; if (!nombre) return;
   ocupado("#e3-go", "#e3-st", true);
   try {
     const r = await api("/api/ej/modificar", {nombre, instruccion: $("#e3-ins").value});
-    const d = r.diferencias;
+    const d = r.diferencias, seg = d.segmentos;
+    const marcado = seg.map(([o, t]) => o === "=" ? esc(t) : o === "-" ? `<del>${esc(t)}</del>` : `<ins>${esc(t)}</ins>`).join("");
+    const pares = [];
+    for (let i = 0; i < seg.length; i++) {
+      if (seg[i][0] === "=") continue;
+      const quita = seg[i][0] === "-" ? seg[i][1] : "";
+      let pone = seg[i][0] === "+" ? seg[i][1] : "";
+      if (seg[i][0] === "-" && seg[i + 1] && seg[i + 1][0] === "+") { i++; pone = seg[i][1]; }
+      pares.push([quita, pone]);
+    }
+    const filas = pares.slice(0, 60).map(([q, n], i) => `<tr><td>${i + 1}</td><td>${q.trim() ? `<span class="chip-del">${esc(q)}</span>` : "—"}</td><td>${n.trim() ? `<span class="chip-add">${esc(n)}</span>` : "—"}</td></tr>`).join("");
     $("#e3-out").innerHTML = `<h2>Cambios propuestos (${d.cambios} cambios · ${d.parecido} % igual al original)</h2>
-      <div class="diff">${d.segmentos.map(([o, t]) => o === "=" ? esc(t) : o === "-" ? `<del>${esc(t)}</del>` : `<ins>${esc(t)}</ins>`).join("")}</div>
+      <div class="note" style="margin:0 0 8px"><b>Cómo leerlo:</b> <span class="chip-add">lo que se añade</span> · <span class="chip-del">lo que se quita</span>. Además del color, lo añadido va <u>subrayado</u> y lleva «＋», y lo quitado va <s>tachado</s> y lleva «－».</div>
+      <div class="vistas" role="group" aria-label="Cambiar de vista"><button type="button" aria-pressed="true" data-vista="marc">Cambios marcados</button><button type="button" aria-pressed="false" data-vista="orig">Original</button><button type="button" aria-pressed="false" data-vista="nuevo">Texto nuevo</button></div>
+      <div class="diff" id="v-marc">${marcado}</div><div class="diff" id="v-orig" hidden>${esc(r.original)}</div><div class="diff" id="v-nuevo" hidden>${esc(r.nuevo)}</div>
+      ${filas ? `<details class="ayuda" open><summary>Lista de cambios (antes → después)</summary><table class="cambios"><thead><tr><th>N.º</th><th>Antes</th><th>Después</th></tr></thead><tbody>${filas}</tbody></table>${pares.length > 60 ? `<p class="hint">Se muestran los 60 primeros de ${pares.length}.</p>` : ""}</details>` : ""}
       <p class="hint">Todavía no se ha guardado nada. ${r.segundos} s.</p>
       <div class="confirm"><b>¿Qué hacemos con la propuesta?</b>
         <div class="row" style="margin-top:10px"><button class="btn red" type="button" id="e3-new">Guardar como ${esc(r.sugerido)} (recomendado)</button>
         ${r.se_puede_sustituir ? `<button class="btn" type="button" id="e3-rep">Sustituir el original (con copia de seguridad)</button>` : ""}
         <button class="btn" type="button" id="e3-no">Descartar</button></div></div>`;
+    $$("#e3-out .vistas button").forEach(bt => bt.onclick = () => { $$("#e3-out .vistas button").forEach(x => x.setAttribute("aria-pressed", x === bt)); ["marc", "orig", "nuevo"].forEach(k => $("#v-" + k).hidden = k !== bt.dataset.vista); });
     $("#e3-new").onclick = () => guardarConConfirmacion(r.sugerido, r.nuevo, "ejercicio 3: " + $("#e3-ins").value.slice(0, 80));
     if ($("#e3-rep")) $("#e3-rep").onclick = () => guardarConConfirmacion(nombre, r.nuevo, "ejercicio 3 (sustitución): " + $("#e3-ins").value.slice(0, 80));
     $("#e3-no").onclick = () => { $("#e3-out").innerHTML = '<div class="note ok">Propuesta descartada. No se ha modificado ningún archivo.</div>'; };
@@ -1331,7 +1454,7 @@ $("#e4-presets").onclick = e => { const b = e.target.closest("button"); if (b) $
 function burbuja(cls, html) { const d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; $("#e4-chat").appendChild(d); $("#e4-chat").scrollTop = 1e9; return d; }
 $("#e4-new").onclick = () => { conv = []; $("#e4-chat").innerHTML = '<p class="hint" style="margin:4px">Conversación nueva.</p>'; };
 $("#e4-go").onclick = async () => {
-  if (!listo()) return; const q = $("#e4-q").value.trim(); if (!q) return;
+  if (!(await listo())) return; const q = $("#e4-q").value.trim(); if (!q) return;
   if (!conv.length) $("#e4-chat").innerHTML = "";
   conv.push({role: "user", content: q}); burbuja("u", "<b>Tú:</b> " + esc(q));
   ocupado("#e4-go", "#e4-st", true);
