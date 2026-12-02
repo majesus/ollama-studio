@@ -19,6 +19,15 @@ El botón **Ejercicios** de la cabecera abre una guía paso a paso para trabajar
 - **Dónde están sus archivos:** el asistente muestra siempre la ruta completa de la carpeta de trabajo, con los botones **Abrir carpeta** (Explorador o Finder) y **Copiar ruta**. La carpeta de ejemplo `ejercicio_correos` se crea junto a `asistente_carpeta.py`.
 - **Variante en R** del ejercicio 2 con `mall` y cinco preguntas nuevas en la FAQ.
 
+### Asistente 1.3: usabilidad
+
+- **Aviso de conexión:** si se cambia de sección sin haber probado el modelo, aparece una ventana que ofrece probar la conexión; el aviso «Pendiente» en los ejercicios solo se muestra si la conexión no está comprobada o ha fallado (con la causa), y queda una confirmación discreta cuando funciona.
+- **Un solo selector de carpeta:** «Elegir carpeta…» abre un explorador de carpetas dentro de la página (no hace falta copiar ni pegar rutas); «Abrir en el Explorador» queda como acción secundaria.
+- **Ventanas:** se cierran con un clic fuera y con Escape.
+- **Datos por defecto por caso:** cada caso de la biblioteca prepara su dataset de ejemplo y lo usa solo (etiqueta «Dataset incluido · probar ya»); los ejercicios 1 a 4 usan los correos de ejemplo; «Mi tarea» exige elegir datos. No hay estado cruzado entre secciones, y todos los casos admiten datos propios con el formato esperado indicado.
+- **Respuestas formateadas:** visor Markdown ligero y seguro (tablas, listas, encabezados, negritas, código; el HTML del modelo se escapa), conmutador «Ver formateado / Ver texto» y botón copiar.
+- **Refinar:** tras una respuesta (ejercicio 1 e informes) se puede pedir un ajuste; el modelo recibe la petición original, su respuesta y el ajuste (máximo 6 ajustes, con historial y «Empezar de nuevo»). Guardar sigue pidiendo confirmación.
+
 ### Casos prácticos, facturas con KPI, skills y ajustes (asistente 1.2)
 
 - **Biblioteca de 17 casos por temática** (marketing y consumidor, atención al cliente, finanzas, recursos humanos, investigación, docencia, legal, operaciones y comunicación). Cada caso trae objetivo, prompt editable, formato de salida (CSV, informe o archivo corregido) y datos de ejemplo ficticios que se crean con un botón. Los casos están en [`casos_ejercicios.json`](casos_ejercicios.json), un archivo de texto editable: si se coloca junto a `asistente_carpeta.py`, sus casos añaden o sustituyen a los incluidos (por `id`).
@@ -33,7 +42,7 @@ El botón **Ejercicios** de la cabecera abre una guía paso a paso para trabajar
 1. Tenga un modelo local funcionando (por ejemplo, `ollama pull qwen2.5:7b`).
 2. Instale Python 3.8 o posterior (Microsoft Store o python.org) y compruébelo con `py --version` (Windows) o `python3 --version` (macOS y Linux).
 3. Descargue `asistente_carpeta.py` desde la ventana **Ejercicios** o desde este repositorio, guárdelo en una carpeta nueva y ábralo con doble clic o con `py asistente_carpeta.py`.
-4. En la página que se abre (`http://127.0.0.1:8765`), pulse **Buscar automáticamente**, **Probar conexión** y **Crear y usar la carpeta de ejemplo**. Con las dos luces en verde, haga los ejercicios.
+4. En la página que se abre (`http://127.0.0.1:8765`), pulse **Detectar servidores locales** y **Probar conexión** (la aplicación avisa si se intenta seguir sin probarla). Los ejercicios 1 a 4 usan por defecto la carpeta de ejemplo, que se crea sola; si prefiere sus archivos, pulse **Elegir carpeta…** (explorador dentro de la página, sin copiar rutas).
 
 ## Novedades de la versión 4
 

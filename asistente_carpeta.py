@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión 1.2.1, diciembre de 2026)
+BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión 1.3, diciembre de 2026)
 Ejercicios de «BibliometR.LLM Studio»: https://majesus.github.io/ollama-studio/
 
 Qué hace
@@ -57,7 +57,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.2.1"
+VERSION = "1.3"
 FECHA_VERSION = "2 de diciembre de 2026"
 URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
 
@@ -455,6 +455,54 @@ def abrir_carpeta_sistema(sub=""):
     return {"ok": True, "ruta": str(destino)}
 
 
+def listar_carpetas(ruta=""):
+    """Lista las subcarpetas de `ruta` para el navegador de carpetas de la página (solo nombres; no lee archivos)."""
+    import string
+    atajos = []
+    try:
+        atajos.append({"nombre": "Carpeta personal", "ruta": str(Path.home().resolve())})
+    except (OSError, RuntimeError):
+        pass
+    atajos.append({"nombre": "Carpeta de este programa", "ruta": str(DIR_SCRIPT)})
+    if os.name == "nt":
+        for letra in string.ascii_uppercase:
+            if os.path.exists(letra + ":\\"):
+                atajos.append({"nombre": "Disco " + letra + ":", "ruta": letra + ":\\"})
+    ruta = str(ruta or "").strip().strip('"') or str(DIR_SCRIPT)
+    try:
+        p = Path(ruta).expanduser().resolve()
+    except (OSError, ValueError, RuntimeError):
+        raise ValueError("La ruta no es válida.")
+    if not p.exists() or not p.is_dir():
+        raise ValueError("Esa carpeta no existe.")
+    partes = [x.lower() for x in p.parts]
+    sensible = any(x in CARPETAS_SENSIBLES for x in partes)
+    carpetas = []
+    if not sensible:
+        try:
+            for hijo in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+                if hijo.name.startswith(".") or hijo.name.startswith("$"):
+                    continue
+                try:
+                    if hijo.is_dir() and not hijo.is_symlink():
+                        carpetas.append(hijo.name)
+                except OSError:
+                    continue
+                if len(carpetas) >= 400:
+                    break
+        except (OSError, PermissionError):
+            pass
+    ok, msg = validar_carpeta(str(p))
+    n = 0
+    if ok:
+        try:
+            n = sum(1 for x in p.iterdir() if x.is_file() and not x.name.startswith("."))
+        except OSError:
+            pass
+    return {"ruta": str(p), "padre": str(p.parent) if p.parent != p else "", "carpetas": carpetas, "valida": ok,
+            "motivo": "" if ok else msg, "archivos": n, "atajos": atajos, "oculta": sensible}
+
+
 def elegir_carpeta_dialogo():
     """Abre el selector de carpetas del sistema en un proceso aparte (funciona en Windows y macOS)."""
     codigo = ("import tkinter as tk\nfrom tkinter import filedialog\nr=tk.Tk();r.withdraw()\n"
@@ -749,6 +797,43 @@ def ejercicio_preguntar(nombres, pregunta):
     registrar("LEÍDO " + ", ".join(nombres) + " (ejercicio 1)")
     mensajes = [{"role": "system", "content": SISTEMA_LECTOR + " " + GUARDA},
                 {"role": "user", "content": "\n\n".join(partes) + f"\n\n=== PETICIÓN ===\n{pregunta.strip()}"}]
+    r = chat(mensajes)
+    r["recortado"] = recortado
+    return r
+
+
+def ejercicio_refinar(nombres, pregunta, turnos, mensaje):
+    """Segunda intervención: reenvía al modelo la petición original, su respuesta y el ajuste pedido (solo texto)."""
+    mensaje = str(mensaje or "").strip()
+    if not mensaje:
+        raise ValueError("Escribe qué quieres ajustar (por ejemplo: «hazlo más breve»).")
+    if len(mensaje) > 2000:
+        raise ValueError("El ajuste es demasiado largo (máximo 2.000 caracteres).")
+    pregunta = str(pregunta or "").strip()
+    recortado = False
+    if nombres:
+        if len(nombres) > 5:
+            raise ValueError("Para este ejercicio, marca como máximo 5 archivos.")
+        partes = []
+        for n in nombres:
+            texto, rec = para_modelo(leer_texto(str(n)))
+            recortado = recortado or rec
+            partes.append(envolver(str(n), texto))
+        registrar("LEÍDO " + ", ".join(str(n) for n in nombres) + " (refinar respuesta)")
+        primero = "\n\n".join(partes) + f"\n\n=== PETICIÓN ===\n{pregunta}"
+    else:
+        primero = pregunta or "Redacta el texto solicitado."
+    previos = []
+    for t in (turnos if isinstance(turnos, list) else [])[-12:]:
+        if isinstance(t, dict) and t.get("role") in ("user", "assistant") and isinstance(t.get("content"), str):
+            previos.append({"role": t["role"], "content": t["content"][:8000]})
+    while len(previos) > 2 and sum(len(x["content"]) for x in previos) > 30000:
+        previos = previos[2:]
+    if previos and previos[0]["role"] != "assistant":
+        previos = previos[1:]
+    mensajes = [{"role": "system", "content": SISTEMA_LECTOR + " " + GUARDA + " Si el usuario pide un ajuste sobre tu respuesta "
+                 "anterior, rehaz la respuesta aplicándolo, sin inventar datos que no estén en los archivos o en el texto previo."},
+                {"role": "user", "content": primero}] + previos + [{"role": "user", "content": "AJUSTE SOLICITADO: " + mensaje}]
     r = chat(mensajes)
     r["recortado"] = recortado
     return r
@@ -1735,6 +1820,15 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/api/carpeta":
             msg = asignar_carpeta(d.get("ruta", ""), d.get("rol") or "entrada")
             return {"ok": True, "carpeta": msg, "rol": d.get("rol") or "entrada", "archivos": listar_archivos()}
+        if ruta == "/api/carpeta/listar":
+            return listar_carpetas(d.get("ruta", ""))
+        if ruta == "/api/carpeta/quitar":
+            clave = {"entrada": "carpeta", "contexto": "contexto", "salida": "salida"}.get(d.get("rol") or "entrada")
+            if not clave:
+                raise ValueError("Tipo de carpeta no válido.")
+            ESTADO[clave] = None
+            guardar_config()
+            return {"ok": True}
         if ruta == "/api/carpeta/dialogo":
             p, err = elegir_carpeta_dialogo()
             if err:
@@ -1801,6 +1895,8 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/api/existe":
             r = ruta_segura(d.get("nombre", ""), para_escribir=True, base=dir_escritura())
             return {"existe": r.exists()}
+        if ruta == "/api/ej/refinar":
+            return ejercicio_refinar(d.get("nombres") or [], d.get("pregunta", ""), d.get("turnos") or [], d.get("mensaje", ""))
         if ruta == "/api/libre":
             mensajes = d.get("mensajes") or []
             if not mensajes or mensajes[0].get("role") != "system":
@@ -1856,6 +1952,8 @@ h2{font:900 17px var(--sans);text-transform:uppercase;margin:26px 0 8px}
 .box{border:1px solid var(--ink);padding:16px 18px;margin:14px 0;background:#fff;position:relative}
 .box.paso::before{content:"";position:absolute;left:-1px;top:-1px;bottom:-1px;width:6px;background:var(--red)}
 .box h3{margin:0 0 6px;font:900 16px var(--sans);text-transform:uppercase}
+[hidden]{display:none!important}
+.conok{font-size:13px;color:var(--ok);margin:8px 0;font-weight:700}
 .note{border-left:5px solid var(--red);background:rgba(255,46,0,.07);padding:12px 14px;margin:12px 0;font-size:15px}
 .note.ok{border-color:var(--ok);background:rgba(30,122,70,.09)}.note.warn{border-color:var(--warn);background:rgba(180,83,9,.09)}
 .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:#fff;padding:10px 16px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.07em;min-height:42px}
@@ -1918,13 +2016,28 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:12px 0}
 .card{border:1px solid var(--ink);padding:14px 16px;background:#fff;display:flex;flex-direction:column;gap:8px;position:relative}
-.card.dest{box-shadow:6px 6px 0 var(--red)}
+.card.dest{border-top:5px solid var(--red)}
 .card h3{margin:0;font:900 15px/1.25 var(--sans)}.card p{margin:0;font-size:14.5px;color:var(--g700)}
 .tag{display:inline-block;font:700 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;border:1px solid var(--ink);padding:2px 7px;margin-right:5px;background:#fff}
 .tag.red{background:var(--red);border-color:var(--red);color:#fff}
+.tag.ok{background:rgba(30,122,70,.12);border-color:var(--ok);color:var(--ok)}.tag.pro{background:rgba(180,83,9,.12);border-color:var(--warn);color:var(--warn)}
+.out.md{white-space:normal;line-height:1.5}.out.md>:first-child{margin-top:0}.out.md h3,.out.md h4,.out.md h5,.out.md h6{font:900 15px var(--sans);margin:14px 0 6px;text-transform:none}.out.md h3{font-size:17px}
+.out.md p{margin:8px 0}.out.md ul,.out.md ol{margin:8px 0;padding-left:24px}.out.md code{background:rgba(0,0,0,.07);padding:1px 5px;font:13px var(--mono)}
+.out.md pre.mdcode{background:#111;color:#f2f2f2;padding:10px 12px;overflow:auto;white-space:pre;font:13px var(--mono);margin:8px 0}.out.md pre.mdcode code{background:none;padding:0}
+.out.md blockquote{border-left:4px solid var(--g300);margin:8px 0;padding:2px 12px;color:var(--g500)}.out.md hr{border:0;border-top:1px solid var(--g300);margin:12px 0}
+.mdtbl{overflow-x:auto;margin:10px 0}.mdtbl table{border-collapse:collapse;min-width:60%;font-size:14px}.mdtbl th,.mdtbl td{border:1px solid var(--g300);padding:6px 10px;text-align:left;vertical-align:top}
+.mdtbl th{background:var(--ink);color:#fff;font:900 12px var(--mono);letter-spacing:.04em;text-transform:uppercase}.mdtbl tr:nth-child(even) td{background:rgba(0,0,0,.035)}
+.rtool{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:6px 0}.rtool .seg{display:flex;gap:0}
+.turno{margin:10px 0}.turno .aj-p{font-size:13px;margin:6px 0 4px;color:var(--g500)}.refinar{margin-top:12px;border-top:1px solid var(--g300);padding-top:8px}
 .card .pie{margin-top:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .chipf{border:1px solid var(--ink);background:#fff;padding:7px 12px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.05em}
 .chipf[aria-pressed=true]{background:var(--ink);color:#fff}
+.rutacaja{flex:1;min-width:220px;font:13px var(--mono);padding:9px 10px;border:1px solid var(--ink);background:var(--g100,#f4f4f4);color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+.enlace{font-size:12px;color:var(--g500);text-decoration:underline;cursor:pointer;display:inline-block;margin-top:4px;background:none;border:0;padding:0;font-family:inherit}
+.datos{border:2px solid var(--ink);padding:10px 14px;margin:10px 0;font-size:14px}.datos.ej{border-color:var(--ok);background:rgba(30,122,70,.08)}.datos.libre{border-color:var(--warn);background:rgba(180,83,9,.09)}.datos.propia{background:rgba(0,0,0,.04)}
+#nav-carp{max-width:680px}#nav-carp .lista{border:1px solid var(--g300);max-height:280px;overflow:auto;margin:8px 0}
+#nav-carp .lista button{display:flex;width:100%;text-align:left;gap:8px;padding:8px 12px;border:0;border-bottom:1px solid var(--g200);background:#fff;cursor:pointer;font:15px var(--sans)}#nav-carp .lista button:hover,#nav-carp .lista button:focus{background:rgba(255,48,0,.08)}
+#nav-carp .at{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .carp{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 12px;align-items:center;margin:8px 0;padding:10px 0;border-bottom:1px solid var(--g200)}
 .carp b{font:900 12px var(--mono);text-transform:uppercase;letter-spacing:.06em}.carp .ruta{word-break:break-all;font-size:13px}
 @media (max-width:700px){.carp{grid-template-columns:1fr}}
@@ -1999,13 +2112,11 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
     <p class="hint">Recomendado para clase: <code>qwen2.5:7b</code> (8 GB de RAM o más) o <code>llama3.2:3b</code> (equipos modestos). En Ollama se descargan con <code>ollama pull qwen2.5:7b</code>.</p>
   </div>
 
-  <div class="box paso"><h3>2 · ¿Sobre qué carpeta trabajamos?</h3>
-    <p>Para practicar, usa la <b>carpeta de ejemplo</b>: contiene 11 correos ficticios y una nota con faltas. Se crea junto a este programa, en <code id="dir-script"></code>.</p>
-    <div class="row"><button class="btn red" id="b-ejemplo" type="button">Crear y usar la carpeta de ejemplo</button>
-      <button class="btn" id="b-dialogo" type="button">Elegir otra carpeta…</button></div>
-    <label class="l" for="ruta">O escribe (pega) la ruta de la carpeta</label>
-    <div class="row"><input type="text" id="ruta" placeholder="C:\Users\...\Ejercicio_IA" style="flex:1;min-width:240px"><button class="btn" id="b-ruta" type="button">Usar esta carpeta</button></div>
-    <div id="car-msg"></div>
+  <div class="box paso"><h3>2 · ¿Con qué datos trabajan los ejercicios 1 a 4?</h3>
+    <p>Por defecto usan la <b>carpeta de ejemplo</b>: 11 correos ficticios y una nota con faltas, que se crea sola junto a este programa, en <code id="dir-script"></code>. No tienes que hacer nada. Si prefieres <b>tus propios archivos</b>, elige tu carpeta; podrás volver a la de ejemplo cuando quieras.</p>
+    <div id="prep-carp"></div>
+    <div class="row"><button class="btn" id="b-ejemplo" type="button">Volver a la carpeta de ejemplo</button></div>
+    <div id="car-msg" role="status"></div>
     <div id="box-files" hidden><label class="l">Archivos de la carpeta (pulsa «Ver» para leer cualquiera)</label><div class="files" id="prep-files"></div></div>
   </div>
 
@@ -2070,7 +2181,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 
 <section data-p="casos" hidden>
   <div class="kk">Casos prácticos</div><h1>Biblioteca de casos</h1>
-  <p class="lead">Tareas reales que un modelo local puede hacer sobre una carpeta de su ordenador, <b>agrupadas por temática</b>. Cada caso trae su objetivo, el prompt editable, el formato de salida y <b>datos de ejemplo ficticios</b> que se crean con un botón. Elija uno, pulse <em>Usar este caso</em> y siga los pasos.</p>
+  <p class="lead">Tareas reales que un modelo local puede hacer sobre una carpeta de su ordenador, <b>agrupadas por temática</b>. Cada caso trae su objetivo, el prompt editable, el formato de salida y <b>sus propios datos de ejemplo ficticios</b>, que se preparan solos al elegir el caso. Elija uno, pulse <em>Usar este caso</em> y siga los pasos; si quiere, cambie después los datos de ejemplo por los suyos.</p>
   <div class="enc" id="c-temas" role="group" aria-label="Filtrar por temática"></div>
   <div id="c-aviso"></div>
   <div class="cards" id="c-lista"></div>
@@ -2084,8 +2195,9 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 
   <div class="box paso"><h3>1 · Carpetas</h3>
     <p class="hint" style="margin-top:0">El asistente solo toca las carpetas que usted elija aquí. Use siempre <b>copias</b> y carpetas creadas para el ejercicio.</p>
+    <div id="t-datos" role="status"></div>
     <div id="t-carpetas"></div>
-    <div class="row" style="margin-top:8px"><button class="btn red" type="button" id="t-ejemplo" hidden>Crear datos de ejemplo de este caso</button><span class="hint" id="t-ejemplo-st"></span></div>
+    <div class="row" style="margin-top:8px"><button class="btn" type="button" id="t-ejemplo" hidden>Volver a los datos de ejemplo de este caso</button><span class="hint" id="t-ejemplo-st"></span></div>
   </div>
 
   <div class="box paso"><h3>2 · Qué debe hacer el modelo</h3>
@@ -2170,19 +2282,28 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 </main></div>
 
 <dialog id="viewer"><div class="dh" id="v-h"></div><div class="db"><p class="hint" id="v-m" style="margin-top:0"></p><pre id="v-t"></pre></div><div class="df"><button class="btn" type="button" id="v-cerrar">Cerrar</button></div></dialog>
+<dialog id="nav-carp"><div class="dh" id="nc-h">Elegir carpeta</div><div class="db">
+  <p class="hint" style="margin-top:0">Pulsa una carpeta para entrar en ella. Cuando estés <b>dentro de la carpeta que quieres usar</b>, pulsa «Elegir esta carpeta». También puedes escribir o pegar una ruta y pulsar «Ir».</p>
+  <div class="at" id="nc-atajos"></div>
+  <div class="row"><button class="btn sm" type="button" id="nc-sub">↑ Subir</button><input type="text" id="nc-ruta" style="flex:1;min-width:200px" aria-label="Ruta de la carpeta"><button class="btn sm" type="button" id="nc-ir">Ir</button></div>
+  <div class="lista" id="nc-lista" role="list"></div><div id="nc-msg"></div></div>
+  <div class="df"><button class="btn" type="button" id="nc-cancel">Cancelar</button><button class="btn red" type="button" id="nc-ok" disabled>Elegir esta carpeta</button></div></dialog>
 <dialog id="dlg"><div class="dh" id="dlg-h"></div><div class="db" id="dlg-b"></div><div class="df" id="dlg-f"></div></dialog>
 
 <script>
 "use strict";
 const TOKEN = "__TOKEN__";
-const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const $ = (s, c) => (c || document).querySelector(s), $$ = (s, c) => [...(c || document).querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let E = {archivos: []}, filas = [], parar = false, conv = [];
 
 async function api(ruta, datos) {
   const r = await fetch(ruta, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(datos || {})});
   const j = await r.json().catch(() => ({error: "Respuesta no válida del asistente."}));
-  if (j.error) throw new Error(j.error);
+  if (j.error) {
+    if (/^\/api\/(ej|caso\/(procesar|conjunto|resumen_kpi)|agente)/.test(ruta) && /^No encuentro |tarda demasiado|no está disponible en|rechazado la conexión|respondió con un error/.test(j.error)) { modeloOk = false; falloConexion = j.error; if (E && E.carpeta !== undefined) pintarEstado(); }
+    throw new Error(j.error);
+  }
   return j;
 }
 async function buscarVersion() {
@@ -2217,6 +2338,14 @@ function dialogo(titulo, cuerpo, botones, valor) {
   });
 }
 
+/* ---------- cerrar ventanas con un clic fuera (y con Escape, que ya cierra por defecto) ---------- */
+function fueraDe(d, e) { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; }
+$$("dialog").forEach(d => {
+  let pulsadoFuera = false;
+  d.addEventListener("mousedown", e => { pulsadoFuera = e.target === d && fueraDe(d, e); });
+  d.addEventListener("click", e => { if (pulsadoFuera && e.target === d && fueraDe(d, e)) { if (d.oncancel) d.oncancel(); d.close(); } pulsadoFuera = false; });
+});
+
 /* ---------- estado ---------- */
 async function estado() {
   E = await api("/api/estado");
@@ -2230,7 +2359,7 @@ async function estado() {
   if (E.ajustes && !Object.keys(ajValores).length) { ajValores = Object.assign({}, E.ajustes); pintarAjustes(); }
   pintarEstado(); pintarArchivos(); if (typeof pintarCarpetas === "function") { pintarCarpetas(); rellenarListas(); }
 }
-let modeloOk = false;
+let modeloOk = false, falloConexion = "";
 function pintarEstado() {
   $("#d-mod").className = "dot " + (modeloOk ? "ok" : E.modelo ? "" : "no");
   $("#s-mod").textContent = E.modelo ? `Modelo: ${E.modelo}${modeloOk ? " ✓" : " (sin probar)"}` : "Modelo: sin elegir";
@@ -2239,6 +2368,7 @@ function pintarEstado() {
   $("#s-car").title = E.carpeta || "";
   $("#barra").hidden = !E.carpeta; $("#b-ruta-txt").textContent = E.carpeta || "";
   if (typeof pintarPendiente === "function") pintarPendiente();
+  if (typeof pintarDatosEj === "function") pintarDatosEj();
 }
 async function abrirCarpeta(sub) {
   try { await api("/api/abrir", {sub: sub || ""}); } catch (e) { await dialogo("No se pudo abrir", `<div class="note">${esc(e.message)}</div><p>Ruta de la carpeta:</p><div class="out">${esc(E.carpeta)}</div>`, [["Aceptar", true, "dark"]]); }
@@ -2285,7 +2415,7 @@ $("#e3-ver").onclick = () => { const n = $("#e3-file").value; if (n) verArchivo(
 async function refrescar() { const r = await api("/api/archivos"); E.archivos = r.archivos; pintarArchivos(); }
 
 /* ---------- preparación ---------- */
-$("#prov").onchange = () => { $("#url").value = E.proveedores[$("#prov").value].url; actualizarComprobacion(); $("#mod").innerHTML = '<option value="">— pulsa «Ver modelos» —</option>'; modeloOk = false; };
+$("#prov").onchange = () => { $("#url").value = E.proveedores[$("#prov").value].url; actualizarComprobacion(); $("#mod").innerHTML = '<option value="">— pulsa «Ver modelos» —</option>'; modeloOk = false; falloConexion = ""; pintarEstado(); };
 function aplicarServidor(f) {
   $("#prov").value = f.proveedor; $("#url").value = f.url; llenarModelos(f.modelos); actualizarComprobacion();
   aviso("#test-msg", "ok", `<b>${esc(f.nombre)} responde en ${esc(f.url)}.</b> ${f.modelos.length ? "Elige el modelo y pulsa «Probar conexión»." : "Está abierto pero no tiene modelos descargados: descarga uno (por ejemplo, <code>ollama pull qwen2.5:7b</code>) y pulsa «Ver modelos»."}`);
@@ -2322,41 +2452,101 @@ async function probarConexion() {
   let ok = false;
   try {
     await api("/api/configurar", {proveedor: $("#prov").value, url: $("#url").value, modelo: $("#mod").value});
-    const r = await api("/api/probar"); modeloOk = true; ok = true; await estado();
+    const r = await api("/api/probar"); modeloOk = true; falloConexion = ""; ok = true; await estado();
     aviso("#test-msg", "ok", `<b>✓ Conexión correcta.</b> El modelo respondió «${esc(r.respuesta)}» en ${r.segundos} s.`);
-  } catch (e) { modeloOk = false; await estado(); aviso("#test-msg", "", esc(e.message)); }
+  } catch (e) { modeloOk = false; falloConexion = e.message; await estado(); aviso("#test-msg", "", esc(e.message)); }
   ocupado("#b-test", null, false);
   return ok;
 }
 $("#b-test").onclick = probarConexion;
-$("#mod").addEventListener("change", () => { modeloOk = false; pintarEstado(); });
-$("#url").addEventListener("input", () => { modeloOk = false; pintarEstado(); });
-async function usarCarpeta(ruta, extra) {
-  try {
-    const r = ruta === "ejemplo" ? await api("/api/carpeta/ejemplo") : ruta === "dialogo" ? await api("/api/carpeta/dialogo") : await api("/api/carpeta", {ruta});
-    if (r.cancelado) return;
-    await estado();
-    aviso("#car-msg", "ok", `<b>✓ Carpeta lista.</b> Está en tu ordenador, en esta ruta:<div class="out" style="margin:8px 0;max-height:none">${esc(r.carpeta)}</div>${r.archivos.length} archivos visibles. ${extra || ""}
-      <div class="row" style="margin-top:8px"><button class="btn sm dark" type="button" id="m-abrir">Abrir carpeta en el explorador</button><button class="btn sm" type="button" id="m-copiar">Copiar ruta</button></div>`);
-    $("#m-abrir").onclick = () => abrirCarpeta(); $("#m-copiar").onclick = copiarRuta;
-  } catch (e) { aviso("#car-msg", "", esc(e.message)); }
+$("#mod").addEventListener("change", () => { modeloOk = false; falloConexion = ""; pintarEstado(); });
+$("#url").addEventListener("input", () => { modeloOk = false; falloConexion = ""; pintarEstado(); });
+let ctxDatos = "", propiaEj = "";   // propiaEj: carpeta propia elegida para los ejercicios 1-4 ("" = carpeta de ejemplo)
+const esPorDefecto = p => /[\\/](ejemplo_[A-Za-z0-9_]+|ejercicio_correos)$/.test(p || "");
+async function ejemploEjercicios() {
+  const r = await api("/api/carpeta/ejemplo"); propiaEj = ""; ctxDatos = "ej";
+  await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"}); await estado();
+  return r;
 }
-$("#b-ejemplo").onclick = () => usarCarpeta("ejemplo", "Son correos ficticios: puedes experimentar sin riesgo.");
-$("#b-dialogo").onclick = () => { aviso("#car-msg", "warn", "Se ha abierto una ventana para elegir la carpeta (puede quedar detrás del navegador)."); usarCarpeta("dialogo"); };
-$("#b-ruta").onclick = () => usarCarpeta($("#ruta").value);
+$("#b-ejemplo").onclick = async () => {
+  try { const r = await ejemploEjercicios(); aviso("#car-msg", "ok", `<b>✓ Carpeta de ejemplo en uso.</b> Son correos ficticios: puedes experimentar sin riesgo. Ruta: <code>${esc(r.carpeta)}</code>`); }
+  catch (e) { aviso("#car-msg", "", esc(e.message)); }
+};
+
+/* ---------- selector de carpeta (navegador propio, sin copiar ni pegar) ---------- */
+let ncRol = "entrada", ncAlElegir = null, ncActual = null, ncSeq = 0;
+async function ncIr(ruta) {
+  const mia = ++ncSeq; $("#nc-ok").disabled = true;
+  try {
+    const r = await api("/api/carpeta/listar", {ruta}); if (mia !== ncSeq) return; ncActual = r;
+    $("#nc-ruta").value = r.ruta; $("#nc-sub").disabled = !r.padre;
+    $("#nc-atajos").innerHTML = r.atajos.map((a, i) => `<button class="btn sm" type="button" data-at="${i}">${esc(a.nombre)}</button>`).join("");
+    $("#nc-lista").innerHTML = r.carpetas.length ? r.carpetas.map(n => `<button type="button" role="listitem" data-n="${esc(n)}">📁 ${esc(n)}</button>`).join("") : `<p class="hint" style="padding:10px 12px;margin:0">${r.oculta ? "Esta zona del sistema no se muestra." : "No hay más carpetas aquí dentro."}</p>`;
+    $("#nc-msg").innerHTML = r.valida ? `<div class="note ok"><b>✓ Se puede usar esta carpeta.</b> Tiene ${r.archivos} archivo(s). Pulsa «Elegir esta carpeta».</div>` : `<div class="note warn">${esc(r.motivo)}<br>Entra en una carpeta más concreta.</div>`;
+    $("#nc-ok").disabled = !r.valida;
+  } catch (e) { if (mia !== ncSeq) return; $("#nc-msg").innerHTML = `<div class="note">${esc(e.message)}</div>`; $("#nc-ok").disabled = true; }
+}
+function elegirCarpeta(rol, nombre, alElegir) {
+  ncRol = rol; ncAlElegir = alElegir || null;
+  $("#nc-h").textContent = "Elegir carpeta · " + nombre;
+  $("#nav-carp").showModal();
+  ncIr((rol === "contexto" ? E.contexto : rol === "salida" ? E.salida : E.carpeta) || "");
+}
+$("#nc-lista").onclick = e => { const b = e.target.closest("[data-n]"); if (b && ncActual) ncIr(ncActual.ruta.replace(/[\\/]+$/, "") + (ncActual.ruta.includes("\\") ? "\\" : "/") + b.dataset.n); };
+$("#nc-atajos").onclick = e => { const b = e.target.closest("[data-at]"); if (b) ncIr(ncActual.atajos[b.dataset.at].ruta); };
+$("#nc-sub").onclick = () => { if (ncActual && ncActual.padre) ncIr(ncActual.padre); };
+$("#nc-ir").onclick = () => ncIr($("#nc-ruta").value);
+$("#nc-ruta").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); ncIr($("#nc-ruta").value); } });
+$("#nc-cancel").onclick = () => $("#nav-carp").close();
+$("#nc-ok").onclick = async () => {
+  if (!ncActual || !ncActual.valida) return;
+  try { await api("/api/carpeta", {ruta: ncActual.ruta, rol: ncRol}); $("#nav-carp").close(); if (ncAlElegir) await ncAlElegir(ncActual.ruta); await estado(); }
+  catch (e) { $("#nc-msg").innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+};
+function cajaCarpeta(rol, nombre, ayuda, valor) {
+  return `<div class="carp"><div><b>${nombre}</b><div class="hint">${ayuda}</div></div>
+    <div><div class="row"><input type="text" class="rutacaja" readonly data-ruta="${rol}" value="${esc(valor || "")}" placeholder="Ninguna carpeta elegida" aria-label="${nombre}"><button class="btn sm red" type="button" data-elegir="${rol}" data-nom="${esc(nombre)}">Elegir carpeta…</button></div>
+    ${valor ? `<button class="enlace" type="button" data-abrir="${rol}">Abrir en el Explorador</button>` : ""}</div></div>`;
+}
+function pintarPrepCarpeta() {
+  const el = $("#prep-carp"); if (!el) return;
+  el.innerHTML = cajaCarpeta("entrada", "Carpeta de trabajo", propiaEj ? "Tus propios archivos." : "Ahora: carpeta de ejemplo.", E.carpeta);
+}
 
 /* ---------- navegación ---------- */
 function irA(v) {
   $$("nav button").forEach(x => x.classList.toggle("on", x.dataset.v === v));
   $$("section[data-p]").forEach(s => s.hidden = s.dataset.p !== v);
-  if (v === "reg") $("#reg-go").click();
-  else if (!["prep", "seg"].includes(v)) refrescar().then(() => { if (v === "tarea") { pintarCarpetas(); rellenarListas(); } }).catch(() => {});
+  contextoDatos(v).then(() => { if (v === "reg") $("#reg-go").click(); else if (!["prep", "seg"].includes(v)) refrescar().then(() => { if (v === "tarea") { pintarCarpetas(); rellenarListas(); } }).catch(() => {}); }).catch(() => {});
   window.scrollTo(0, 0);
 }
-$$("nav button").forEach(b => b.onclick = () => {
-  if (b.dataset.v === "tarea" && (!T || !T.propia)) nuevaTarea();
-  if (b.dataset.v === "casos") cargarCasos();
-  irA(b.dataset.v);
+/* Cada sección usa SUS datos: los ejercicios 1-4, la carpeta de ejemplo (o la que elijas en Preparación); cada caso, los suyos. */
+async function contextoDatos(v) {
+  if (!["prep", "e1", "e2", "e3", "e4"].includes(v) || ctxDatos === "ej") return;
+  try {
+    if (propiaEj) { await api("/api/carpeta", {rol: "entrada", ruta: propiaEj}); await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"}); ctxDatos = "ej"; await estado(); }
+    else await ejemploEjercicios();
+  } catch (e) { propiaEj = ""; try { await ejemploEjercicios(); } catch (e2) { /* sin datos de ejemplo: se avisará al usar */ } }
+}
+let seguirSinProbar = false;
+$$("nav button").forEach(b => b.onclick = async () => {
+  const dest = b.dataset.v;
+  if (!modeloOk && !seguirSinProbar && !["prep", "seg", "reg"].includes(dest)) {
+    const hay = !!$("#mod").value;
+    const r = await dialogo(falloConexion ? "La conexión con el modelo ha fallado" : "Aún no has probado la conexión",
+      `${falloConexion ? `<div class="note warn">${esc(falloConexion)}</div><p>Hay que volver a comprobarla para que los ejercicios funcionen.</p>` : "<p>Para que los ejercicios funcionen, el modelo tiene que <b>responder a una prueba</b>. Todavía no se ha comprobado la conexión.</p>"}
+       ${hay ? "<p>Ya hay un modelo elegido: puedo probar la conexión ahora y llevarte a donde ibas.</p>" : "<p>Todavía no hay modelo elegido: en <em>Preparación</em>, pulsa <b>Detectar servidores locales</b>, elige uno y pulsa <b>Probar conexión</b>.</p>"}
+       <p class="hint">Puedes mirar el resto de la aplicación sin probar, pero ningún ejercicio se ejecutará hasta que la conexión esté en verde.</p>`,
+      hay ? [["Seguir sin probar", "seguir"], ["Ir a Preparación", "prep"], ["Probar conexión ahora", "probar", "red"]] : [["Seguir sin probar", "seguir"], ["Ir a Preparación", "prep", "red"]]);
+    if (r === null) return;
+    if (r === "prep") { irPreparacion(); return; }
+    if (r === "probar") { if (!(await probarConexion())) { irPreparacion(); return; } }
+    if (r === "seguir") seguirSinProbar = true;
+  }
+  if (dest === "tarea" && (!T || !T.propia)) { nuevaTarea(); }
+  if (dest === "casos") cargarCasos();
+  irA(dest);
+  if (dest === "tarea" && ctxDatos !== "propia:" + (T.id || "nueva")) aplicarDatosCaso();
 });
 function irPreparacion() { $('nav button[data-v="prep"]').click(); }
 /* Devuelve true solo si la conexión con el modelo está comprobada y hay carpeta; si no, explica qué falta en una ventana. */
@@ -2376,23 +2566,109 @@ async function listo() {
     }
   }
   if (!E.carpeta) {
-    const r = await dialogo("Falta elegir la carpeta", `<p>Elige la carpeta de trabajo en <em>Preparación</em>. Para practicar, pulsa <b>Crear y usar la carpeta de ejemplo</b>.</p>`, [["Cancelar", null], ["Ir a Preparación", "ir", "red"]]);
+    const r = await dialogo("Falta elegir la carpeta", `<p>Elige la carpeta de trabajo en <em>Preparación</em>. Para practicar, pulsa <b>Volver a la carpeta de ejemplo</b>.</p>`, [["Cancelar", null], ["Ir a Preparación", "ir", "red"]]);
     if (r === "ir") irPreparacion();
     return false;
   }
   return true;
 }
-/* Estado visible de los ejercicios mientras no se haya comprobado la conexión */
+/* Estado de la conexión en los ejercicios: sin probar, fallida o correcta (discreta) */
 function pintarPendiente() {
   ["#e1-go", "#e2-go", "#e3-go", "#e4-go", "#t-go"].forEach(id => { const b = $(id); b.classList.toggle("pend", !modeloOk); b.title = modeloOk ? "" : "Antes hay que probar la conexión (Preparación)"; });
-  $$(".cn").forEach(x => x.hidden = modeloOk);
+  const html = modeloOk ? `<div class="conok">✓ Conexión correcta · modelo ${esc(E.modelo || "")}</div>`
+    : falloConexion ? `<div class="note warn" role="status"><b>La conexión con el modelo ha fallado.</b> ${esc(falloConexion)} <button type="button" class="btn sm" data-pc>Probar de nuevo</button></div>`
+    : '<div class="note warn" role="status"><b>Pendiente:</b> la conexión con el modelo todavía no está comprobada. <button type="button" class="btn sm" data-pc>Probar conexión ahora</button></div>';
+  $$(".cn").forEach(x => { x.innerHTML = html; });
 }
 ['e1', 'e2', 'e3', 'e4'].forEach(k => {
   const lead = document.querySelector(`section[data-p=${k}] .lead`);
-  lead.insertAdjacentHTML("afterend", '<div class="note warn cn" role="status"><b>Pendiente:</b> la conexión con el modelo todavía no está comprobada. <button type="button" class="btn sm" data-pc>Probar conexión ahora</button></div>');
+  lead.insertAdjacentHTML("afterend", '<div class="cn"></div><div class="datos ej dato-ej" role="status"></div>');
 });
+function pintarDatosEj() {
+  $$(".dato-ej").forEach(el => {
+    el.classList.toggle("ej", !propiaEj); el.classList.toggle("propia", !!propiaEj);
+    el.innerHTML = propiaEj ? `<b>Datos en uso: tu carpeta</b> <code>${esc(propiaEj)}</code>. Para volver a los correos de ejemplo, ve a <em>Preparación</em>.` : "<b>Datos en uso: correos de ejemplo (ficticios).</b> Se usan solos; si prefieres tus archivos, elige tu carpeta en <em>Preparación</em>.";
+  });
+}
 document.addEventListener("click", async e => { if (e.target.closest("[data-pc]")) { if (!$("#mod").value) irPreparacion(); else if (!(await probarConexion())) irPreparacion(); } });
 const marcados = id => $$(id + " input:checked").map(x => x.value);
+
+/* ---------- visor Markdown ligero y seguro (todo el texto se escapa antes de dar formato) ---------- */
+function mdInline(t) {
+  return t.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?![*\w])/g, "$1<i>$2</i>").replace(/(^|[\s(])_([^_\s][^_]*?)_(?=[\s).,;:!?]|$)/g, "$1<i>$2</i>");
+}
+function mdCeldas(f) { return f.trim().replace(/^\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim()); }
+function mdTabla(filas) {
+  const esSep = f => { const c = mdCeldas(f); return c.length > 0 && c.every(x => /^:?-+:?$/.test(x)); };
+  let cab = null, cuerpo = filas, alin = [];
+  if (filas.length > 1 && esSep(filas[1])) { cab = mdCeldas(filas[0]); alin = mdCeldas(filas[1]).map(x => /^:-+:$/.test(x) ? "center" : /-+:$/.test(x) ? "right" : ""); cuerpo = filas.slice(2); }
+  else if (esSep(filas[0])) { alin = mdCeldas(filas[0]).map(x => /^:-+:$/.test(x) ? "center" : /-+:$/.test(x) ? "right" : ""); cuerpo = filas.slice(1); }
+  cuerpo = cuerpo.filter(f => !esSep(f));
+  const td = (c, i, tag) => `<${tag}${alin[i] ? ` style="text-align:${alin[i]}"` : ""}>${mdInline(esc(c))}</${tag}>`;
+  return `<div class="mdtbl"><table>${cab ? `<thead><tr>${cab.map((c, i) => td(c, i, "th")).join("")}</tr></thead>` : ""}<tbody>${cuerpo.map(f => `<tr>${mdCeldas(f).map((c, i) => td(c, i, "td")).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function mdHtml(src) {
+  const L = String(src ?? "").replace(/\r/g, "").split("\n"), out = [], inicio = l => /^(```|\s*\||#{1,6}\s|\s*[-*+]\s+|\s*\d+[.)]\s+|>\s?|\s*([-*_])\s*(\2\s*){2,}$)/.test(l);
+  let i = 0;
+  while (i < L.length) {
+    const l = L[i]; let m;
+    if (/^```/.test(l)) { const b = []; i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; out.push(`<pre class="mdcode"><code>${esc(b.join("\n"))}</code></pre>`); continue; }
+    if (/^\s*\|/.test(l)) { const f = []; while (i < L.length && /^\s*\|/.test(L[i])) f.push(L[i++]); out.push(mdTabla(f)); continue; }
+    if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { const n = Math.min(6, m[1].length + 2); out.push(`<h${n}>${mdInline(esc(m[2]))}</h${n}>`); i++; continue; }
+    if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (/^\s*[-*+]\s+/.test(l)) { const it = []; while (i < L.length && /^\s*[-*+]\s+/.test(L[i])) it.push(L[i++].replace(/^\s*[-*+]\s+/, "")); out.push("<ul>" + it.map(x => `<li>${mdInline(esc(x))}</li>`).join("") + "</ul>"); continue; }
+    if (/^\s*\d+[.)]\s+/.test(l)) { const it = []; while (i < L.length && /^\s*\d+[.)]\s+/.test(L[i])) it.push(L[i++].replace(/^\s*\d+[.)]\s+/, "")); out.push("<ol>" + it.map(x => `<li>${mdInline(esc(x))}</li>`).join("") + "</ol>"); continue; }
+    if (/^>\s?/.test(l)) { const q = []; while (i < L.length && /^>\s?/.test(L[i])) q.push(L[i++].replace(/^>\s?/, "")); out.push(`<blockquote>${mdInline(esc(q.join(" ")))}</blockquote>`); continue; }
+    if (!l.trim()) { i++; continue; }
+    const p = []; while (i < L.length && L[i].trim() && (p.length === 0 || !inicio(L[i]))) p.push(L[i++]);
+    out.push(`<p>${p.map(x => mdInline(esc(x))).join("<br>")}</p>`);
+  }
+  return out.join("");
+}
+async function copiarTexto(t, btn) {
+  const antes = btn ? btn.textContent : "";
+  try { await navigator.clipboard.writeText(t); if (btn) btn.textContent = "¡Copiado!"; }
+  catch (e) { await dialogo("Copia el texto", `<p>Selecciona el texto y pulsa Ctrl + C (Cmd + C en Mac):</p><div class="out" style="user-select:all">${esc(t)}</div>`, [["Aceptar", true, "dark"]]); }
+  if (btn) setTimeout(() => { btn.textContent = antes; }, 1600);
+}
+/* Respuesta con visor (formateado / texto), copiar y «Refinar» (segunda intervención sobre la respuesta) */
+const RESP = {}, MAX_AJUSTES = 6;
+function montarRespuesta(sel, o) {
+  const cont = $(sel), id = sel.replace("#", "");
+  const S = RESP[id] = {texto: o.texto, original: o.texto, ver: "md", ctx: o.ctx || {}, turnos: [{role: "assistant", content: o.texto}], hilo: [{ajuste: "", texto: o.texto}], idCuerpo: o.id || ""};
+  cont.innerHTML = `<div class="rtool"><div class="seg"><button type="button" class="btn sm dark" data-rv="md">Ver formateado</button><button type="button" class="btn sm" data-rv="txt">Ver texto</button></div><button type="button" class="btn sm" data-rc>Copiar respuesta</button></div>
+    <div class="hilo"></div>
+    <div class="refinar"><label class="l">Refinar la respuesta (segunda intervención)</label>
+      <div class="row"><input type="text" class="r-in" maxlength="2000" placeholder="Ej.: hazlo más breve · cita el archivo · preséntalo como tabla · corrige la cifra…" style="flex:1;min-width:220px" aria-label="Qué quieres ajustar"><button class="btn sm red" type="button" data-rf>Refinar</button><button class="btn sm" type="button" data-rn hidden>Empezar de nuevo</button></div>
+      <div class="hint r-st">${o.nota || "El modelo recibe tu petición original, su respuesta y este ajuste."}</div></div>`;
+  const pintar = () => {
+    cont.querySelector(".hilo").innerHTML = S.hilo.map((t, k) => `<div class="turno">${t.ajuste ? `<div class="aj-p"><b>Ajuste ${k}:</b> ${esc(t.ajuste)}</div>` : ""}<div class="out ${S.ver === "md" ? "md" : ""}"${k === S.hilo.length - 1 && S.idCuerpo ? ` id="${S.idCuerpo}"` : ""}>${S.ver === "md" ? mdHtml(t.texto) : esc(t.texto)}</div></div>`).join("");
+    $$("[data-rv]", cont).forEach(b => b.classList.toggle("dark", b.dataset.rv === S.ver));
+    $("[data-rn]", cont).hidden = S.hilo.length < 2;
+  };
+  S.pintar = pintar; pintar();
+  cont.onclick = async e => {
+    const v = e.target.closest("[data-rv]"), c = e.target.closest("[data-rc]"), f = e.target.closest("[data-rf]"), n = e.target.closest("[data-rn]");
+    if (v) { S.ver = v.dataset.rv; pintar(); }
+    if (c) copiarTexto(S.texto, c);
+    if (n) { S.texto = S.original; S.turnos = [{role: "assistant", content: S.original}]; S.hilo = [{ajuste: "", texto: S.original}]; $(".r-st", cont).textContent = "Empezamos de nuevo desde la respuesta original."; pintar(); if (o.alCambiar) o.alCambiar(S.texto); }
+    if (f) {
+      const inp = $(".r-in", cont), msg = inp.value.trim(), st = $(".r-st", cont);
+      if (!msg) { st.textContent = "Escribe primero qué quieres ajustar."; return; }
+      if (S.hilo.length > MAX_AJUSTES) { st.textContent = `Has llegado al límite de ${MAX_AJUSTES} ajustes: pulsa «Empezar de nuevo».`; return; }
+      if (!(await listo())) return;
+      f.disabled = true; st.innerHTML = '<span class="spin"></span> El modelo está ajustando la respuesta…';
+      try {
+        const r = await api("/api/ej/refinar", Object.assign({}, S.ctx, {turnos: S.turnos, mensaje: msg}));
+        S.turnos.push({role: "user", content: msg}, {role: "assistant", content: r.contenido}); S.texto = r.contenido; S.hilo.push({ajuste: msg, texto: r.contenido});
+        inp.value = ""; st.textContent = `Listo (${r.segundos} s). Puedes pedir otro ajuste (${Math.max(0, MAX_AJUSTES - S.hilo.length + 1)} más) o empezar de nuevo.`; pintar(); if (o.alCambiar) o.alCambiar(S.texto);
+      } catch (err) { st.textContent = err.message; }
+      f.disabled = false;
+    }
+  };
+  $(".r-in", cont).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("[data-rf]", cont).click(); } });
+}
 
 /* ---------- ejercicio 1 ---------- */
 const P1 = [["Resumen", "Resume este correo en tres frases: quién escribe, qué pide y qué plazo menciona."],
@@ -2406,12 +2682,13 @@ $("#e1-go").onclick = async () => {
   ocupado("#e1-go", "#e1-st", true);
   try {
     const r = await api("/api/ej/preguntar", {nombres: ns, pregunta: $("#e1-q").value});
-    $("#e1-out").innerHTML = `<h2>Respuesta del modelo</h2><div class="out">${esc(r.contenido)}</div>
+    $("#e1-out").innerHTML = `<h2>Respuesta del modelo</h2><div id="e1-resp"></div>
       <p class="hint">${r.segundos} s · ${ns.length} archivo(s) leído(s), ninguno modificado.${r.recortado ? " Atención: algún archivo era largo y se recortó." : ""}</p>
       <div class="note"><b>Comprueba:</b> abre el archivo original y verifica cada dato. ¿Hay algo que el modelo haya añadido y no esté en el texto?</div>
-      <button class="btn" type="button" id="e1-save">Guardar esta respuesta como archivo…</button>`;
+      <button class="btn" type="button" id="e1-save">Guardar la respuesta actual como archivo…</button>`;
+    montarRespuesta("#e1-resp", {texto: r.contenido, ctx: {nombres: ns, pregunta: $("#e1-q").value}, nota: "El modelo vuelve a leer los archivos marcados y recibe tu petición, su respuesta y este ajuste. Guardar sigue pidiendo confirmación."});
     $("#e1-save").onclick = () => guardarConConfirmacion("respuesta_" + (ns[0] || "consulta").replace(/\.[^.]+$/, "") + ".txt",
-      "PREGUNTA: " + $("#e1-q").value + "\nARCHIVOS: " + ns.join(", ") + "\n\nRESPUESTA DEL MODELO (" + E.modelo + "):\n" + r.contenido + "\n", "respuesta del ejercicio 1");
+      "PREGUNTA: " + $("#e1-q").value + "\nARCHIVOS: " + ns.join(", ") + "\n\nRESPUESTA DEL MODELO (" + E.modelo + "):\n" + RESP["e1-resp"].texto + "\n", "respuesta del ejercicio 1");
   } catch (e) { aviso("#e1-out", "", esc(e.message)); }
   ocupado("#e1-go", "#e1-st", false);
 };
@@ -2527,6 +2804,8 @@ const P4 = [["Borradores de respuesta", "Lee los correos que hablan de reclamaci
   ["Inventario", "Lista los archivos de la carpeta y dime en una tabla qué contiene cada uno, en una línea."]];
 $("#e4-presets").innerHTML = P4.map((p, i) => `<button class="btn" type="button" data-i="${i}">${esc(p[0])}</button>`).join("");
 $("#e4-presets").onclick = e => { const b = e.target.closest("button"); if (b) $("#e4-q").value = P4[b.dataset.i][1]; };
+const COPIAS = [];
+document.addEventListener("click", e => { const b = e.target.closest("[data-cp]"); if (b) copiarTexto(COPIAS[b.dataset.cp], b); });
 function burbuja(cls, html) { const d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; $("#e4-chat").appendChild(d); $("#e4-chat").scrollTop = 1e9; return d; }
 $("#e4-new").onclick = () => { conv = []; $("#e4-chat").innerHTML = '<p class="hint" style="margin:4px">Conversación nueva.</p>'; };
 $("#e4-go").onclick = async () => {
@@ -2537,7 +2816,7 @@ $("#e4-go").onclick = async () => {
   try {
     for (let paso = 0; paso < 12; paso++) {
       const r = await api("/api/libre", {mensajes: conv});
-      if (!r.llamadas || !r.llamadas.length) { conv.push({role: "assistant", content: r.contenido}); burbuja("a", "<b>Asistente:</b> " + esc(r.contenido || "(sin respuesta)")); break; }
+      if (!r.llamadas || !r.llamadas.length) { conv.push({role: "assistant", content: r.contenido}); COPIAS.push(r.contenido || ""); burbuja("a", `<b>Asistente:</b><div class="out md" style="margin:6px 0">${mdHtml(r.contenido || "(sin respuesta)")}</div><button type="button" class="btn sm" data-cp="${COPIAS.length - 1}">Copiar respuesta</button>`); break; }
       conv.push({role: "assistant", content: r.contenido || "", tool_calls: r.llamadas});
       for (const ll of r.llamadas) {
         const nom = ll.function.name; let args = {}; try { args = typeof ll.function.arguments === "string" ? JSON.parse(ll.function.arguments || "{}") : (ll.function.arguments || {}); } catch (e) {}
@@ -2609,19 +2888,22 @@ $("#prov").addEventListener("change", avisoAjustes);
 const ROLES = [["entrada", "Entrada", "Los archivos que se procesan (inputs)."], ["contexto", "Contexto (opcional)", "Material de referencia: políticas, glosarios, plantillas, criterios."], ["salida", "Salida (opcional)", "Dónde se guardan los resultados. Si no elige una, se usa la de entrada."]];
 function pintarCarpetas() {
   const val = {entrada: E.carpeta, contexto: E.contexto, salida: E.salida};
-  const tecleado = {}; $$("[data-ruta]").forEach(i => tecleado[i.dataset.ruta] = i.value);
-  $("#t-carpetas").innerHTML = ROLES.map(([r, nom, ayuda]) => `<div class="carp"><div><b>${nom}</b><div class="hint">${ayuda}</div></div>
-    <div><div class="ruta">${val[r] ? `<code>${esc(val[r])}</code>` : '<span class="hint">sin elegir</span>'}</div>
-    <div class="row" style="margin-top:6px"><input type="text" data-ruta="${r}" placeholder="Pegue aquí una ruta" style="flex:1;min-width:200px"><button class="btn sm" type="button" data-usar="${r}">Usar</button><button class="btn sm" type="button" data-elegir="${r}">Elegir…</button>${val[r] ? `<button class="btn sm" type="button" data-abrir="${r}">Abrir</button>` : ""}</div></div></div>`).join("");
-  $$("[data-ruta]").forEach(i => { if (tecleado[i.dataset.ruta]) i.value = tecleado[i.dataset.ruta]; });
+  $("#t-carpetas").innerHTML = ROLES.map(([r, nom, ayuda]) => cajaCarpeta(r, nom, ayuda, val[r])).join("");
+  pintarPrepCarpeta();
   const ex = []; if (E.contexto) ex.push("Contexto: " + E.contexto); if (E.salida) ex.push("Salida: " + E.salida);
   $("#b-extra").textContent = ex.join("  ·  ");
 }
 document.addEventListener("click", async e => {
-  const u = e.target.closest("[data-usar]"), el = e.target.closest("[data-elegir]"), ab = e.target.closest("[data-abrir]");
+  const el = e.target.closest("[data-elegir]"), ab = e.target.closest("[data-abrir]");
   try {
-    if (u) { await api("/api/carpeta", {ruta: $(`[data-ruta=${u.dataset.usar}]`).value, rol: u.dataset.usar}); await estado(); }
-    if (el) { aviso("#t-st", "", ""); const r = await api("/api/carpeta/dialogo", {rol: el.dataset.elegir}); if (!r.cancelado) await estado(); }
+    if (el) {
+      const rol = el.dataset.elegir, enPrep = !$('section[data-p="prep"]').hidden;
+      elegirCarpeta(rol, el.dataset.nom || "", async ruta => {
+        if (enPrep) { propiaEj = ruta; ctxDatos = "ej"; aviso("#car-msg", "ok", `<b>✓ Carpeta elegida.</b> Los ejercicios 1 a 4 usarán tus archivos: <code>${esc(ruta)}</code>`); }
+        else if (T && !T.propia) { T.origen = "propia"; await estado(); pintarDatosCaso(); }
+        else { await estado(); pintarDatosCaso(); }
+      });
+    }
     if (ab) await abrirCarpeta(ab.dataset.abrir === "entrada" ? "" : ab.dataset.abrir);
   } catch (err) { await dialogo("Carpeta no válida", `<div class="note">${esc(err.message)}</div>`, [["Aceptar", true, "dark"]]); }
 });
@@ -2638,6 +2920,7 @@ async function cargarCasos() {
   const lista = CAT.casos.filter(c => !temaSel || c.tema === temaSel).sort((a, b) => (b.destacado ? 1 : 0) - (a.destacado ? 1 : 0));
   $("#c-lista").innerHTML = lista.map(c => { const tm = CAT.temas.find(t => t.id === c.tema);
     return `<article class="card${c.destacado ? " dest" : ""}"><div>${c.destacado ? '<span class="tag red">Destacado</span>' : ""}<span class="tag">${esc(tm ? tm.nombre : c.tema)}</span></div>
+      <div style="margin-top:4px">${c.ejemplo && c.ejemplo.tiene !== false && !(c.id || "").startsWith("propia_") ? '<span class="tag ok">Dataset incluido · probar ya</span>' : '<span class="tag pro">Requiere tu dataset</span>'}<span class="tag">También con tus datos</span></div>
       <h3>${esc(c.titulo)}</h3><p>${esc(c.objetivo || "")}</p>
       <p class="hint"><b>Entrada:</b> ${esc(c.entrada || "—")}<br><b>Salida:</b> ${esc(c.salida || "—")}<br><b>Tipo:</b> ${esc(NOM_TIPO[c.tipo] || c.tipo)}</p>
       <div class="pie"><button class="btn sm red" type="button" data-caso="${esc(c.id)}">Usar este caso</button></div></article>`; }).join("") || '<p class="hint">No hay casos en esta temática.</p>';
@@ -2649,8 +2932,46 @@ function nuevaTarea() { T = {id: "", titulo: "", tipo: "archivos_csv", instrucci
 function abrirCaso(id) {
   const c = CAT.casos.find(x => x.id === id); if (!c) return;
   T = JSON.parse(JSON.stringify(c)); T.propia = id.startsWith("propia_"); if (T.skill_incluida) T.skill = T.skill_incluida;
-  rellenarTarea(); irA("tarea");
-  if (T.propia && c.carpetas) usarCarpetasGuardadas(c.carpetas);
+  rellenarTarea(); irA("tarea"); aplicarDatosCaso();
+}
+/* Al abrir un caso: sus datos de ejemplo se preparan solos. Una tarea propia exige elegir los datos (o recupera los guardados). */
+async function aplicarDatosCaso() {
+  if (!T) return;
+  try {
+    if (T.propia) {
+      const c = T.carpetas || ((CAT.casos.find(x => x.id === T.id) || {}).carpetas);
+      await api("/api/carpeta/quitar", {rol: "entrada"}); await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"});
+      ctxDatos = "propia:" + (T.id || "nueva");
+      if (c) await usarCarpetasGuardadas(c); else await estado();
+      T.origen = "libre";
+    } else if (T.ejemplo && T.ejemplo.tiene !== false) {
+      await api("/api/carpeta/quitar", {rol: "salida"});
+      await api("/api/caso/ejemplo", {id: T.id}); ctxDatos = "caso:" + T.id; T.origen = "ejemplo";
+      if (T.skill_incluida) { T.skill = T.skill_incluida; pintarSkill(); }
+      await estado();
+    } else { ctxDatos = "caso:" + T.id; T.origen = "libre"; }
+  } catch (e) { $("#t-ejemplo-st").textContent = e.message; }
+  rellenarListas(); pintarDatosCaso();
+}
+function formatoEsperado() {
+  const t = T.tipo, col = T.columna_texto ? `, con una columna llamada «${T.columna_texto}»` : "";
+  const base = {csv_filas: `un archivo <b>CSV</b> (separador «;» o «,», con fila de cabecera${col}) dentro de la carpeta; después eliges el CSV en la lista`,
+    archivos_csv: "una carpeta con <b>un archivo de texto por elemento</b> (.txt, .eml, .docx, .md…); cada archivo da una fila",
+    archivos_informe: "una carpeta con <b>un archivo de texto por elemento</b> (.txt, .eml, .docx, .md…); se redacta un apartado por archivo",
+    conjunto_informe: "una carpeta con los <b>archivos que se analizan juntos</b> (.csv, .txt, .md…)",
+    corregir: "una carpeta con el <b>archivo de texto que quieres corregir</b> (.txt, .md, .docx)"}[t] || "una carpeta con tus archivos";
+  return `<div class="hint" style="margin-top:6px"><b>Formato esperado si usas tus propios datos:</b> ${base}. ${T.entrada ? "Ejemplo de este caso: " + esc(T.entrada) : ""}</div>`;
+}
+function pintarDatosCaso() {
+  if (!T) return;
+  const el = $("#t-datos"); if (!el) return;
+  const origen = T.propia ? (E.carpeta ? "propia" : "libre") : (T.origen || "libre");
+  const tieneEj = !T.propia && T.ejemplo && T.ejemplo.tiene !== false;
+  if (origen === "ejemplo") el.innerHTML = `<div class="datos ej"><b>✓ Datos de este caso: ejemplo ficticio, ya preparado.</b> Se usa solo, no tienes que elegir nada. Carpeta: <code>${esc(E.carpeta || "")}</code>. Si quieres probar con <b>tus propios datos</b>, elige tu carpeta de entrada más abajo.</div>`;
+  else if (origen === "propia") el.innerHTML = `<div class="datos propia"><b>Datos en uso: tu carpeta</b> <code>${esc(E.carpeta || "")}</code>.${tieneEj ? " Para volver a los datos de ejemplo de este caso, pulsa el botón de abajo." : ""}</div>`;
+  else el.innerHTML = `<div class="datos libre"><b>Antes de empezar, elige tus datos.</b> ${T.propia ? "Esta tarea es tuya y no trae datos de ejemplo: elige abajo la carpeta de entrada (los archivos que se procesan)." : "Este caso no trae datos de ejemplo: elige abajo la carpeta de entrada."}</div>`;
+  el.insertAdjacentHTML("beforeend", formatoEsperado());
+  $("#t-ejemplo").hidden = !(tieneEj && origen === "propia");
 }
 async function usarCarpetasGuardadas(c) {
   for (const r of ["entrada", "contexto", "salida"]) if (c[r]) { try { await api("/api/carpeta", {ruta: c[r], rol: r}); } catch (e) { /* carpeta que ya no existe: se ignora */ } }
@@ -2664,7 +2985,7 @@ function rellenarTarea() {
   $("#t-tit").value = T.titulo || ""; $("#t-obj-in").value = T.objetivo || ""; $("#t-tipo").value = T.tipo; $("#t-ins").value = T.instrucciones || "";
   $("#t-campos").value = (T.campos || []).map(campoALinea).join("\n"); $("#t-col").value = T.columna_texto || "";
   $("#t-sal").value = T.archivo_salida || (T.tipo.includes("csv") ? "resultado.csv" : "resultado.md");
-  $("#t-ejemplo").hidden = !(T.ejemplo && T.ejemplo.tiene !== false && !T.propia); $("#t-ejemplo-st").textContent = "";
+  $("#t-ejemplo").hidden = true; $("#t-ejemplo-st").textContent = "";
   $("#t-borrar").hidden = !(T.propia && T.id);
   pintarSkill(); adaptarTipo(); pintarCarpetas(); rellenarListas(); $("#t-out").innerHTML = ""; TF = []; KPI = null;
 }
@@ -2679,7 +3000,7 @@ function rellenarListas() {
   if (!$("#t-files")) return;
   const leg = (E.archivos || []).filter(a => a.legible && !a.nombre.startsWith("_"));
   $("#t-files").innerHTML = leg.length ? leg.map(a => `<label><input type="checkbox" value="${esc(a.nombre)}"${(T.extra || []).includes("cabeceras_correo") ? (a.correo ? " checked" : "") : (/^LEEME/i.test(a.nombre) || (/\.(csv|tsv)$/i.test(a.nombre) && $("#t-tipo").value !== "csv_filas") ? "" : " checked")}><span class="nom">${esc(a.nombre)}</span><em>${kb(a.bytes)}</em>${botonVer(a)}</label>`).join("")
-    : `<p class="hint" style="padding:10px 12px;margin:0">${E.carpeta ? "No hay archivos adecuados en la carpeta de entrada." : "Elija la carpeta de entrada (arriba) o pulse «Crear datos de ejemplo»."}</p>`;
+    : `<p class="hint" style="padding:10px 12px;margin:0">${E.carpeta ? "No hay archivos adecuados en la carpeta de entrada." : "Elija la carpeta de entrada con «Elegir carpeta…» (arriba)."}</p>`;
   const csvs = leg.filter(a => /\.(csv|tsv)$/i.test(a.nombre));
   $("#t-csv").innerHTML = csvs.map(a => `<option>${esc(a.nombre)}</option>`).join("") || "<option value=''>— no hay CSV en la carpeta —</option>";
   const cx = (E.archivos_contexto || []).filter(a => a.legible);
@@ -2689,13 +3010,7 @@ function rellenarListas() {
 }
 $("#t-all").onclick = () => $$("#t-files input").forEach(x => x.checked = true);
 $("#t-none").onclick = () => $$("#t-files input").forEach(x => x.checked = false);
-$("#t-ejemplo").onclick = async () => {
-  try {
-    const r = await api("/api/caso/ejemplo", {id: T.id}); await estado(); rellenarListas();
-    if (T.skill_incluida) { T.skill = T.skill_incluida; pintarSkill(); }
-    $("#t-ejemplo-st").innerHTML = `✓ Datos de ejemplo creados en <code>${esc(r.carpeta)}</code>${r.contexto ? " (y contexto en <code>" + esc(r.contexto) + "</code>)" : ""}. Todo es ficticio.`;
-  } catch (e) { $("#t-ejemplo-st").textContent = e.message; }
-};
+$("#t-ejemplo").onclick = async () => { $("#t-ejemplo-st").textContent = ""; await aplicarDatosCaso(); };
 /* skill */
 function pintarSkill() {
   $("#t-skill-q").hidden = !T.skill;
@@ -2770,7 +3085,7 @@ async function calcularKpi() {
     $("#k-res").onclick = async () => {
       if (!(await listo())) return; ocupado("#k-res", "#k-res-st", true, "El modelo redacta el resumen a partir de las cifras ya calculadas…");
       try { const s = await api("/api/caso/resumen_kpi", {filas});
-        $("#k-res-out").innerHTML = `<h2>Resumen de facturación (redactado por el modelo)</h2><div class="out">${esc(s.texto)}</div>
+        $("#k-res-out").innerHTML = `<h2>Resumen de facturación (redactado por el modelo)</h2><div class="out md">${mdHtml(s.texto)}</div>
           ${s.cifras_no_reconocidas.length ? `<div class="note warn"><b>⚠ Cifras que no figuran en la tabla:</b> ${s.cifras_no_reconocidas.map(esc).join(", ")}. El modelo puede haberlas inventado o recalculado: no las use sin comprobarlas.</div>` : '<div class="note ok">✓ Todas las cifras del texto coinciden con la tabla calculada por el programa.</div>'}
           <button class="btn" type="button" id="k-md">Guardar informe de facturación (.md)…</button>`;
         $("#k-md").onclick = () => guardarConConfirmacion("resumen_facturacion.md", `# Resumen de facturación\n\n${s.texto}\n\n${r.md}\n\n> Las cifras de las tablas las ha calculado el programa; el texto inicial lo ha redactado el modelo (${E.modelo}) y debe revisarse.\n`, "informe de facturación");
@@ -2798,12 +3113,13 @@ $("#t-go").onclick = async () => {
     if (tp === "conjunto_informe") {
       $("#t-st").innerHTML = `<span class="spin"></span> El modelo redacta el informe con ${items.length} archivo(s)…`;
       const r = await api("/api/caso/conjunto", {tarea, nombres: items});
-      $("#t-out").innerHTML = `<h2>Informe</h2><div class="out" id="t-inf">${esc(r.texto)}</div>
+      $("#t-out").innerHTML = `<h2>Informe</h2><div id="t-inf-w"></div>
         ${r.por_partes ? '<div class="note">Los archivos eran largos: se resumió cada uno antes de redactar el informe.</div>' : ""}
         ${tarea.verificar_cifras ? (r.cifras_no_reconocidas.length ? `<div class="note warn"><b>⚠ Cifras que no figuran en los datos:</b> ${r.cifras_no_reconocidas.map(esc).join(", ")}. Compruébelas antes de usarlas.</div>` : '<div class="note ok">✓ Todas las cifras del texto aparecen en los datos de entrada (comprobado por el programa).</div>') : ""}
         <div class="note"><b>Compruebe:</b> ¿cada afirmación está en los archivos? ¿Se han seguido las instrucciones (formato, límite de palabras)?</div>
         <button class="btn red" type="button" id="t-inf-save">Guardar ${esc(tarea.archivo_salida)}…</button>`;
-      $("#t-inf-save").onclick = () => guardarConConfirmacion(tarea.archivo_salida, r.texto + "\n", `tarea «${tarea.titulo}»`);
+      montarRespuesta("#t-inf-w", {texto: r.texto, id: "t-inf", ctx: {pregunta: "Tarea: " + (tarea.instrucciones || tarea.titulo || "redactar el informe") + "\nRedacta el informe pedido."}, nota: "El ajuste se aplica al informe ya redactado (no vuelve a leer los archivos). Guardar sigue pidiendo confirmación."});
+      $("#t-inf-save").onclick = () => guardarConConfirmacion(tarea.archivo_salida, RESP["t-inf-w"].texto + "\n", `tarea «${tarea.titulo}»`);
     } else {
       for (let i = 0; i < items.length && !tParar; i++) {
         $("#t-st").innerHTML = `<span class="spin"></span> Elemento ${i + 1} de ${items.length}`; $("#t-prog i").style.width = (i / items.length * 100) + "%";
@@ -2812,7 +3128,7 @@ $("#t-go").onclick = async () => {
       }
       if (tp === "archivos_informe") {
         const md = TF.map(f => `## ${f.identidad.archivo}\n\n${f.texto}`).join("\n\n");
-        $("#t-out").innerHTML = `<h2>Resultado (${TF.length} elementos)</h2>${TF.map(f => `<h3>${esc(f.identidad.archivo)}</h3><div class="out">${esc(f.texto)}</div>`).join("")}
+        $("#t-out").innerHTML = `<h2>Resultado (${TF.length} elementos)</h2>${TF.map(f => `<h3>${esc(f.identidad.archivo)}</h3><div class="out md">${mdHtml(f.texto)}</div>`).join("")}
           <div class="row" style="margin-top:10px"><button class="btn red" type="button" id="t-inf-save">Guardar ${esc(tarea.archivo_salida)}…</button></div>`;
         $("#t-inf-save").onclick = () => guardarConConfirmacion(tarea.archivo_salida, md + "\n", `tarea «${tarea.titulo}»`);
       }
@@ -2835,7 +3151,7 @@ $("#seg-go").onclick = async () => {
 $("#reg-go").onclick = async () => { try { const r = await api("/api/registro"); $("#reg-out").textContent = r.texto || "(todavía no hay acciones registradas)"; } catch (e) { $("#reg-out").textContent = e.message; } };
 
 nuevaTarea(); cargarCasos();
-estado().catch(e => document.body.insertAdjacentHTML("afterbegin", `<div class="note">${esc(e.message)}</div>`));
+estado().then(() => { propiaEj = E.carpeta && !esPorDefecto(E.carpeta) ? E.carpeta : ""; return contextoDatos("prep"); }).catch(e => document.body.insertAdjacentHTML("afterbegin", `<div class="note">${esc(e.message)}</div>`));
 </script></body></html>
 """
 
