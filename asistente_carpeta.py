@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-OLLAMA-STUDIO · ASISTENTE DE CARPETA  (versión 1.3.2, diciembre de 2026)
+OLLAMA-STUDIO · ASISTENTE DE CARPETA  (versión 1.3.3, diciembre de 2026)
 Ejercicios de «Ollama-Studio»: https://majesus.github.io/ollama-studio/
 
 Qué hace
@@ -57,7 +57,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 FECHA_VERSION = "2 de diciembre de 2026"
 URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
 
@@ -1971,7 +1971,8 @@ h2{font:900 17px var(--sans);text-transform:uppercase;margin:26px 0 8px}
 .conok{font-size:13px;color:var(--ok);margin:8px 0;font-weight:700}
 .note{border-left:5px solid var(--red);background:rgba(255,46,0,.07);padding:12px 14px;margin:12px 0;font-size:15px}
 .integ{max-width:1400px;margin:18px auto 28px;padding:12px 18px;border-top:3px solid var(--ink,#111);font-size:13.5px;line-height:1.5;color:#444}.integ p{margin:0}.integ a{color:inherit;font-weight:700}
-.pasos{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}.pasos .p{border:2px solid var(--g300);color:var(--g500);padding:5px 10px;font-size:13px;font-weight:700;background:var(--white)}.pasos .p.hecho{border-color:var(--ok);color:var(--ok)}.pasos .p.aqui{border-color:var(--red);color:var(--ink)}.vacio{border-left:5px solid var(--warn);background:rgba(180,83,9,.09);padding:12px 14px;margin:0;font-size:15px}.vacio .row{margin-top:8px}
+.pasos{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}.pasos .p{border:2px solid var(--g300);color:var(--g500);padding:5px 10px;font-size:13px;font-weight:700;background:var(--white)}.pasos .p.hecho{border-color:var(--ok);color:var(--ok)}.pasos .p.aqui{border-color:var(--red);color:var(--ink)}.fuente{border:2px solid var(--ink);background:var(--white);padding:10px 14px;margin:10px 0}.fuente legend{font-weight:700;font-size:13px;padding:0 6px}.fuente label{display:block;padding:6px 0;cursor:pointer}.fuente code{font-size:13px}.fuente .sel{background:rgba(30,122,70,.09)}
+.vacio{border-left:5px solid var(--warn);background:rgba(180,83,9,.09);padding:12px 14px;margin:0;font-size:15px}.vacio .row{margin-top:8px}
 .note.ok{border-color:var(--ok);background:rgba(30,122,70,.09)}.note.warn{border-color:var(--warn);background:rgba(180,83,9,.09)}
 .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:#fff;padding:10px 16px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.07em;min-height:42px}
 .btn:hover{background:var(--ink);color:#fff}.btn.red{background:var(--red);border-color:var(--red);color:#fff}.btn.red:hover{background:var(--ink);border-color:var(--ink)}
@@ -2075,7 +2076,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   </div>
 </header>
 <div id="v-aviso" style="max-width:1400px;margin:0 auto"></div>
-<div class="barra" id="barra"><span class="l2">Carpeta de trabajo</span><code id="b-ruta-txt"></code><span class="tag" id="b-origen"></span>
+<div class="barra" id="barra"><span class="l2">Datos en uso</span><code id="b-ruta-txt"></code><span class="tag" id="b-origen"></span>
   <button class="btn sm red" id="b-cambiar" type="button">Cambiar</button><button class="btn sm" id="b-abrir" type="button">Abrir carpeta</button><button class="btn sm" id="b-copiar" type="button">Copiar ruta</button>
   <span class="hint" id="b-extra"></span></div>
 <div class="wrap">
@@ -2390,7 +2391,7 @@ function pintarEstado() {
   $("#s-car").textContent = E.carpeta ? "Carpeta: " + E.carpeta : "Carpeta: sin elegir";
   $("#s-car").title = E.carpeta || "";
   $("#b-ruta-txt").textContent = E.carpeta || "ninguna carpeta elegida"; $("#b-abrir").hidden = $("#b-copiar").hidden = !E.carpeta;
-  { const o = $("#b-origen"); const propia = !!E.carpeta && !!propiaEj && E.carpeta === propiaEj; o.textContent = !E.carpeta ? "" : propia ? "tus archivos" : "ejemplo"; o.className = "tag" + (propia ? " ok" : ""); }
+  { const o = $("#b-origen"); const propia = !!E.carpeta && !!miCarpeta && E.carpeta === miCarpeta; o.textContent = !E.carpeta ? "" : propia ? "mi carpeta de trabajo" : "datos de ejemplo"; o.className = "tag" + (propia ? " ok" : ""); }
   if (typeof pintarPasos === "function") pintarPasos();
   if (typeof pintarPendiente === "function") pintarPendiente();
   if (typeof pintarDatosEj === "function") pintarDatosEj();
@@ -2508,15 +2509,42 @@ async function probarConexion() {
 $("#b-test").onclick = probarConexion;
 $("#mod").addEventListener("change", () => { modeloOk = false; falloConexion = ""; pintarEstado(); });
 $("#url").addEventListener("input", () => { modeloOk = false; falloConexion = ""; pintarEstado(); });
-let ctxDatos = "", propiaEj = "";   // propiaEj: carpeta propia elegida para los ejercicios 1-4 ("" = carpeta de ejemplo)
+let ctxDatos = "", propiaEj = "", miCarpeta = "";   // miCarpeta: la carpeta de trabajo elegida por la persona; propiaEj: la que usan ahora los ejercicios 1-4
+let fuenteN = 0;   // propiaEj: carpeta propia elegida para los ejercicios 1-4 ("" = carpeta de ejemplo)
 const esPorDefecto = p => /[\\/](ejemplo_[A-Za-z0-9_]+|ejercicio_correos)$/.test(p || "");
 /* Carpeta de trabajo única: la elegida en cualquier sitio (cabecera, Preparación, Mi tarea o un caso) es la de todos los ejercicios. */
 async function fijarCarpetaTrabajo(ruta) {
   await estado();
-  propiaEj = E.carpeta || ruta; ctxDatos = "";
+  miCarpeta = propiaEj = E.carpeta || ruta; ctxDatos = "";
   if (T && !T.propia) T.origen = "propia";
   await refrescar(); if (typeof pintarDatosCaso === "function") pintarDatosCaso(); rellenarListas();
 }
+/* Selector claro del origen de los datos: «Datos de ejemplo» o «Mi carpeta de trabajo» */
+function fuenteHtml(tipo, usaPropia, rutaEjemplo, tieneEjemplo) {
+  const id = "f" + (++fuenteN), opt = (v, marcado, tit, ruta) => `<label class="${marcado ? "sel" : ""}"><input type="radio" name="${id}" value="${v}" data-fuente-${tipo}${marcado ? " checked" : ""}> <b>${tit}</b> ${ruta}</label>`;
+  const ej = tieneEjemplo ? opt("ejemplo", !usaPropia, "Datos de ejemplo" + (tipo === "caso" ? " de este caso" : ""), `<span class="hint">(ficticios${rutaEjemplo ? ") <code>" + esc(rutaEjemplo) + "</code>" : ", se preparan solos)"}</span>`) : "";
+  const mi = opt("propia", usaPropia || !tieneEjemplo, "Mi carpeta de trabajo", miCarpeta ? `<code>${esc(miCarpeta)}</code>` : '<span class="hint">(todavía no has elegido ninguna: usa «Cambiar» arriba)</span>');
+  return `<fieldset class="fuente"><legend>Datos que usa esta pantalla</legend>${ej}${mi}</fieldset>`;
+}
+async function usarMiCarpetaEj() {
+  if (!miCarpeta) { elegirCarpeta("entrada", "Carpeta de trabajo", fijarCarpetaTrabajo); return; }
+  propiaEj = miCarpeta; ctxDatos = "";
+  await api("/api/carpeta", {rol: "entrada", ruta: miCarpeta}); await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"}); ctxDatos = "ej";
+  await estado(); await refrescar();
+}
+async function usarMiCarpetaCaso() {
+  if (!miCarpeta) { elegirCarpeta("entrada", "Carpeta de trabajo", fijarCarpetaTrabajo); return; }
+  try { await api("/api/carpeta", {rol: "entrada", ruta: miCarpeta}); await api("/api/carpeta/quitar", {rol: "salida"}); T.origen = "propia"; ctxDatos = "caso:" + T.id; await estado(); }
+  catch (e) { miCarpeta = ""; $("#t-ejemplo-st").textContent = e.message; }
+  rellenarListas(); pintarDatosCaso();
+}
+document.addEventListener("change", async e => {
+  const c = e.target.closest("[data-fuente-caso]"), x = e.target.closest("[data-fuente-ej]");
+  try {
+    if (c) { if (c.value === "ejemplo") await aplicarDatosCaso(true); else await usarMiCarpetaCaso(); }
+    if (x) { if (x.value === "ejemplo") { await ejemploEjercicios(); await refrescar(); } else await usarMiCarpetaEj(); pintarDatosEj(); }
+  } catch (err) { await dialogo("No se pudo", `<div class="note">${esc(err.message)}</div>`, [["Aceptar", true, "dark"]]); }
+});
 async function ejemploEjercicios() {
   const r = await api("/api/carpeta/ejemplo"); propiaEj = ""; ctxDatos = "ej";
   await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"}); await estado();
@@ -2666,8 +2694,8 @@ function pintarPendiente() {
 });
 function pintarDatosEj() {
   $$(".dato-ej").forEach(el => {
-    el.classList.toggle("ej", !propiaEj); el.classList.toggle("propia", !!propiaEj);
-    el.innerHTML = propiaEj ? `<b>Datos en uso: tu carpeta</b> <code>${esc(propiaEj)}</code>. Para volver a los correos de ejemplo, ve a <em>Preparación</em>.` : "<b>Datos en uso: correos de ejemplo (ficticios).</b> Se usan solos; si prefieres tus archivos, elige tu carpeta en <em>Preparación</em>.";
+    el.className = "datos dato-ej " + (propiaEj ? "propia" : "ej");
+    el.innerHTML = fuenteHtml("ej", !!propiaEj, propiaEj ? "" : E.carpeta, true);
   });
 }
 document.addEventListener("click", async e => { if (e.target.closest("[data-pc]")) { if (!$("#mod").value) irPreparacion(); else if (!(await probarConexion())) irPreparacion(); } });
@@ -3024,18 +3052,16 @@ async function aplicarDatosCaso(forzarEjemplo) {
       await api("/api/carpeta/quitar", {rol: "entrada"}); await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"});
       ctxDatos = "propia:" + (T.id || "nueva");
       if (c) await usarCarpetasGuardadas(c);
-      else if (propiaEj) { try { await api("/api/carpeta", {rol: "entrada", ruta: propiaEj}); } catch (e) { propiaEj = ""; } await estado(); }
+      else if (miCarpeta) { try { await api("/api/carpeta", {rol: "entrada", ruta: miCarpeta}); } catch (e) { miCarpeta = ""; } await estado(); }
       else await estado();
       T.origen = "libre";
     } else if (T.ejemplo && T.ejemplo.tiene !== false) {
       await api("/api/carpeta/quitar", {rol: "salida"});
-      if (propiaEj && !forzarEjemplo) {   // hay carpeta de trabajo propia: los casos parten de ella
-        try { await api("/api/carpeta", {rol: "entrada", ruta: propiaEj}); ctxDatos = "caso:" + T.id; T.origen = "propia"; }
-        catch (e) { propiaEj = ""; await api("/api/caso/ejemplo", {id: T.id}); ctxDatos = "caso:" + T.id; T.origen = "ejemplo"; }
-      } else { await api("/api/caso/ejemplo", {id: T.id}); ctxDatos = "caso:" + T.id; T.origen = "ejemplo"; }
+      await api("/api/caso/ejemplo", {id: T.id}); ctxDatos = "caso:" + T.id; T.origen = "ejemplo";   // al abrir un caso se usan SIEMPRE sus datos de ejemplo
       if (T.skill_incluida) { T.skill = T.skill_incluida; pintarSkill(); }
       await estado();
-    } else { ctxDatos = "caso:" + T.id; T.origen = "libre"; }
+    } else if (miCarpeta) { await usarMiCarpetaCaso(); return; }
+    else { ctxDatos = "caso:" + T.id; T.origen = "libre"; }
   } catch (e) { $("#t-ejemplo-st").textContent = e.message; }
   rellenarListas(); pintarDatosCaso();
 }
@@ -3048,17 +3074,30 @@ function formatoEsperado() {
     corregir: "una carpeta con el <b>archivo de texto que quieres corregir</b> (.txt, .md, .docx)"}[t] || "una carpeta con tus archivos";
   return `<div class="hint" style="margin-top:6px"><b>Formato esperado si usas tus propios datos:</b> ${base}. ${T.entrada ? "Ejemplo de este caso: " + esc(T.entrada) : ""}</div>`;
 }
+function faltaTipo() {
+  const leg = (E.archivos || []).filter(a => a.legible && !OCULTO.test(a.nombre));
+  if (T.tipo === "csv_filas") return leg.some(a => /\.(csv|tsv)$/i.test(a.nombre)) ? "" : `Esta carpeta no tiene ningún <b>CSV</b>${T.columna_texto ? ` (este caso necesita un CSV con una columna «${esc(T.columna_texto)}»)` : ""}.`;
+  if ((T.extra || []).includes("cabeceras_correo")) return leg.some(a => a.correo) ? "" : "Esta carpeta no tiene <b>correos</b> (.eml o .txt con «De:» y «Asunto:»).";
+  return leg.length ? "" : "Esta carpeta no tiene archivos de texto que el modelo pueda leer (.txt, .eml, .md, .csv, .docx).";
+}
 function pintarDatosCaso() {
   if (!T) return;
   const el = $("#t-datos"); if (!el) return;
-  const origen = T.propia ? (E.carpeta ? "propia" : "libre") : (T.origen || "libre");
   const tieneEj = !T.propia && T.ejemplo && T.ejemplo.tiene !== false;
-  if (origen === "ejemplo") el.innerHTML = `<div class="datos ej"><b>✓ Datos de este caso: ejemplo ficticio, ya preparado.</b> Se usa solo, no tienes que elegir nada. Carpeta: <code>${esc(E.carpeta || "")}</code>. Si quieres probar con <b>tus propios datos</b>, elige tu carpeta de entrada más abajo.</div>`;
-  else if (origen === "propia") el.innerHTML = `<div class="datos propia"><b>Datos en uso: tu carpeta de trabajo</b> <code>${esc(E.carpeta || "")}</code>. Es la misma que ves arriba y que usan los ejercicios; puedes cambiarla con «Cambiar» o «Elegir carpeta…».${tieneEj ? " Para usar solo en este caso sus datos de ejemplo, pulsa el botón de abajo." : ""}</div>`;
-  else el.innerHTML = `<div class="datos libre"><b>Antes de empezar, elige tus datos.</b> ${T.propia ? "Esta tarea es tuya y no trae datos de ejemplo: elige abajo la carpeta de entrada (los archivos que se procesan)." : "Este caso no trae datos de ejemplo: elige abajo la carpeta de entrada."}</div>`;
+  if (T.propia) {
+    el.innerHTML = E.carpeta ? `<div class="datos propia"><b>Datos en uso: tu carpeta de trabajo</b> <code>${esc(E.carpeta)}</code>. Es la que ves arriba; puedes cambiarla con «Cambiar» o «Elegir carpeta…».</div>`
+      : '<div class="datos libre"><b>Antes de empezar, elige tus datos.</b> Esta tarea es tuya y no trae datos de ejemplo: elige abajo la carpeta de entrada (los archivos que se procesan).</div>';
+  } else {
+    const usaPropia = T.origen === "propia";
+    el.innerHTML = fuenteHtml("caso", usaPropia, !usaPropia ? E.carpeta : "", tieneEj);
+    const falta = usaPropia ? faltaTipo() : "";
+    if (falta) el.insertAdjacentHTML("beforeend", `<div class="vacio"><b>${falta}</b> Elige otra carpeta o vuelve a los datos de ejemplo de este caso.${tieneEj ? '<div class="row"><button class="btn sm red" type="button" data-caso-ej>Volver a los datos de ejemplo</button></div>' : ""}</div>`);
+  }
   el.insertAdjacentHTML("beforeend", formatoEsperado());
-  $("#t-ejemplo").hidden = !(tieneEj && origen === "propia");
+  $("#t-ejemplo").hidden = true;
+  if (typeof pintarEstado === "function" && E.carpeta !== undefined) pintarEstado();
 }
+document.addEventListener("click", async e => { if (e.target.closest("[data-caso-ej]")) await aplicarDatosCaso(true); });
 async function usarCarpetasGuardadas(c) {
   for (const r of ["entrada", "contexto", "salida"]) if (c[r]) { try { await api("/api/carpeta", {ruta: c[r], rol: r}); } catch (e) { /* carpeta que ya no existe: se ignora */ } }
   await estado(); rellenarListas();
@@ -3237,7 +3276,7 @@ $("#seg-go").onclick = async () => {
 $("#reg-go").onclick = async () => { try { const r = await api("/api/registro"); $("#reg-out").textContent = r.texto || "(todavía no hay acciones registradas)"; } catch (e) { $("#reg-out").textContent = e.message; } };
 
 nuevaTarea(); cargarCasos();
-estado().then(() => { propiaEj = E.carpeta && !esPorDefecto(E.carpeta) ? E.carpeta : ""; return contextoDatos("prep"); }).catch(e => document.body.insertAdjacentHTML("afterbegin", `<div class="note">${esc(e.message)}</div>`));
+estado().then(() => { miCarpeta = propiaEj = E.carpeta && !esPorDefecto(E.carpeta) ? E.carpeta : ""; return contextoDatos("prep"); }).catch(e => document.body.insertAdjacentHTML("afterbegin", `<div class="note">${esc(e.message)}</div>`));
 </script></body></html>
 """
 
