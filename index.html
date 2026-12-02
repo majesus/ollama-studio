@@ -419,6 +419,11 @@ svg.i.fill{fill:currentColor;stroke:none}
 .sl-flow.four{grid-template-columns:repeat(4,1fr)}
 .sl-flow>div{border:2px solid currentColor;padding:clamp(12px,1.4vw,20px);background:rgba(255,255,255,.55)}
 .dark .sl-flow>div{background:rgba(255,255,255,.05)}
+.sl-card.col{display:flex;flex-direction:column}.sl-card.col .sl-code{flex:1;margin-bottom:12px}.sl-card.col .tbl-fin,.sl-card.col .obt{margin-top:auto}
+.sl-card.col .obt{padding-top:10px;border-top:2px solid currentColor;margin-bottom:0}
+.sl-step{display:flex;align-items:center;gap:12px;margin:0 0 10px}.sl-step .nn2{display:inline-grid;place-items:center;flex:none;width:clamp(30px,3vw,42px);height:clamp(30px,3vw,42px);background:var(--red);color:#fff;font:900 clamp(16px,1.7vw,24px) var(--sans)}.sl-step b{font:900 clamp(15px,1.5vw,21px)/1.15 var(--sans);text-transform:uppercase}
+.sl-cols4{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(8px,1.2vw,16px);margin:6px 0 4px}.sl-cols4>div{border:2px solid currentColor;padding:10px 12px;font-size:clamp(12px,1.15vw,15px);line-height:1.35}.sl-cols4 b{display:block;font:900 clamp(11px,1vw,13px) var(--mono);letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px;color:var(--red)}
+@media (max-width:860px){.sl-cols4{grid-template-columns:1fr 1fr}}@media (max-width:520px){.sl-cols4{grid-template-columns:1fr}}
 .sl-flow .nn{display:inline-grid;place-items:center;width:clamp(28px,3vw,42px);height:clamp(28px,3vw,42px);background:var(--red);color:#fff;font:900 clamp(15px,1.7vw,24px) var(--sans);margin-bottom:8px}
 .sl-flow h4{margin:0 0 6px;font:900 clamp(15px,1.6vw,22px)/1.15 var(--sans);text-transform:uppercase}
 .sl-flow .sl-p{margin-bottom:8px}
@@ -2671,6 +2676,7 @@ const SLIDES = [
         </ol>
       </div>
     </div>
+    <div class="sl-card red" style="margin-top:14px"><p class="sl-p"><strong>Qué usaremos de cada uno.</strong> <b>R y RStudio</b>: los scripts que genera el Studio (con <code>mall</code>, <code>ellmer</code> o <code>tidyllm</code>) para clasificar, extraer y resumir tablas de textos. <b>Python</b>: solo el <b>asistente de carpeta</b> del botón <em>Ejercicios</em> (leer una carpeta, correos a CSV, facturas, casos); es un archivo que se abre con un doble clic y <b>no hace falta saber Python</b>. Las dos vías usan el mismo modelo local de Ollama.</p></div>
     <p class="sl-note">Alternativas con el mismo propósito: Positron o VS Code. Comprueba la compatibilidad de tu versión de R con los paquetes que elijas.</p>` },
 
   { step: 'Paso 2 · Instalar Ollama', theme: 'dark', title: 'Instalar Ollama paso a paso',
@@ -2683,9 +2689,9 @@ const SLIDES = [
         <pre class="sl-code">curl -fsSL https://ollama.com/install.sh | sh</pre></div>
       <div><span class="nn">3</span><h4>Comprueba</h4>
         <p class="sl-p">En una terminal escribe <code>ollama --version</code>: debe salir un número.</p>
-        <p class="sl-p">En el navegador abre <code>http://localhost:11434</code>: debe decir <strong>«Ollama is running»</strong>.</p></div>
+        <p class="sl-p">En el navegador abre <code>http://localhost:11434</code>: debe decir <strong>«Ollama is running»</strong>. <strong>11434 es el puerto habitual, no el único</strong>: si no responde, prueba con <code>11435</code> (o el que uses).</p></div>
     </div>
-    <p class="sl-note">Ollama queda funcionando en segundo plano. Si usas otro puerto, el Studio lo recoge en <code>OLLAMA_URL</code>. Descarga solo desde la web oficial.</p>` },
+    <p class="sl-note">Ollama queda funcionando en segundo plano. Si usas otro puerto (por ejemplo, 11435), escríbelo en <code>OLLAMA_URL</code>; el asistente de carpeta lo encuentra solo con <em>Detectar servidores locales</em>. Descarga solo desde la web oficial.</p>` },
 
   { step: 'Paso 2 · La terminal', theme: 'light', title: 'La terminal: cómo abrirla y cinco comandos',
     html: `
@@ -2743,18 +2749,21 @@ const SLIDES = [
 
   { step: 'Paso 4 · Inventario', theme: 'light', title: '¿Qué tengo ya? Antes de descargar nada',
     html: `
+    <p class="sl-lead">Se comprueba en <strong>dos pasos, en este orden</strong>: primero el modelo (Ollama) y después los paquetes (R).</p>
     <div class="sl-grid2">
-      <div>
-        <p class="sl-k">Modelos de Ollama</p>
+      <div class="sl-card col">
+        <div class="sl-step"><span class="nn2">1</span><b>Comprueba tus modelos de Ollama</b></div>
         <pre class="sl-code">ollama list</pre>
-        <p class="sl-p">Muestra los modelos instalados. Copia el nombre <strong>exacto</strong>, incluida la etiqueta (<code>:7b</code>, <code>:latest</code>).</p>
-        <p class="sl-p">También puedes usar <strong>«Detectar mis modelos»</strong>. Si falta uno, descárgalo en una terminal:<pre class="sl-code">ollama pull llama3.2:3b</pre>Después vuelve a consultar <code>ollama list</code>.</p>
+        <p class="sl-p">Muestra los modelos instalados. Copia el nombre <strong>exacto</strong>, incluida la etiqueta (<code>:7b</code>, <code>:latest</code>). También puedes usar <strong>«Detectar mis modelos»</strong> en el Studio.</p>
+        <p class="sl-p obt">Si falta uno, descárgalo en una terminal y vuelve a consultar <code>ollama list</code>:</p>
+        <pre class="sl-code" style="flex:none;margin-bottom:0">ollama pull llama3.2:3b</pre>
       </div>
-      <div>
-        <p class="sl-k">Paquetes de R</p>
+      <div class="sl-card col">
+        <div class="sl-step"><span class="nn2">2</span><b>Comprueba tus paquetes de R</b></div>
         <pre class="sl-code">system.file(package = "mall") != ""
 packageVersion("mall")</pre>
         <p class="sl-p">La pestaña <strong>Diagnóstico</strong> del Studio genera un script que lista tus paquetes y modelos <em>sin instalar nada</em>.</p>
+        <p class="sl-p obt">Si un paquete no está instalado, el Studio solo lo instalará si activas la casilla correspondiente.</p>
       </div>
     </div>
     <div class="sl-card red"><p class="sl-p"><strong>Regla de oro:</strong> el script no instala ni descarga por defecto. Solo lo permite si activas las casillas correspondientes. El diagnóstico se limita a consultar lo disponible.</p></div>` },
@@ -2778,26 +2787,28 @@ packageVersion("mall")</pre>
   { step: 'Paso 5 · Tu primera tabla', theme: 'light', title: 'Tu primera tabla con IA: mall en tres líneas',
     html: `
     <div class="sl-grid2">
-      <div class="sl-card">
+      <div class="sl-card col">
         <p class="sl-k">Negocios · reseñas → motivo</p>
-        <pre class="sl-code">resenas |&gt;
+        <pre class="sl-code">resenas &lt;- read_csv("resenas.csv")
+resenas |&gt;
   llm_classify(texto,
     labels = c("producto", "envio",
                "atencion", "precio"),
     pred_name = "motivo")</pre>
-        <table class="sl-tbl">
+        <table class="sl-tbl tbl-fin">
           <tr><th>texto</th><th class="r">motivo</th></tr>
           <tr><td>La jarra gotea al servir…</td><td class="r">producto</td></tr>
         </table>
       </div>
-      <div class="sl-card">
+      <div class="sl-card col">
         <p class="sl-k">Bibliometría · abstracts → método</p>
-        <pre class="sl-code">corpus |&gt;
+        <pre class="sl-code">corpus &lt;- read_csv("abstracts.csv")
+corpus |&gt;
   llm_classify(abstract,
     labels = c("cuantitativo",
       "cualitativo", "revision"),
     pred_name = "metodo")</pre>
-        <table class="sl-tbl">
+        <table class="sl-tbl tbl-fin">
           <tr><th>abstract</th><th class="r">metodo</th></tr>
           <tr><td>We developed a CNN…</td><td class="r">cuantitativo</td></tr>
         </table>
@@ -2808,15 +2819,16 @@ packageVersion("mall")</pre>
       <div class="sl-card"><p class="sl-k">2 · mall hace</p><p class="sl-p">Pregunta al modelo por cada fila y comprueba que la respuesta es una de tus etiquetas.</p></div>
       <div class="sl-card red"><p class="sl-k">3 · Tú recibes</p><p class="sl-p">Una <strong>columna nueva</strong>. Pruébalo primero con 6 filas: <code>N_PRUEBA &lt;- 6</code>.</p></div>
     </div>
-    <p class="sl-note">Resultados ilustrativos. El Studio escribe este código por ti: eliges la tarea y copias el script.</p>` },
+    <p class="sl-note">Resultados ilustrativos. <code>read_csv()</code> lee el archivo (una fila por texto) y <code>texto</code> / <code>abstract</code> son los <strong>nombres de columna</strong> de esa tabla: una sola orden recorre toda la tabla. El Studio escribe este código por ti: eliges la tarea y copias el script.</p>` },
 
   { step: 'Paso 5 · Más control', theme: 'dark', title: 'Más control: ellmer y tidyllm',
     html: `
     <p class="sl-lead">Cuando quieres <strong>varias columnas a la vez</strong> o campos con tipo (texto, número, categoría cerrada), usa un esquema.</p>
     <div class="sl-grid2">
-      <div class="sl-card">
+      <div class="sl-card col">
         <p class="sl-k">ellmer · facturas → ficha</p>
-        <pre class="sl-code">tipo &lt;- type_object(
+        <pre class="sl-code">facturas &lt;- read_csv("facturas.csv")
+tipo &lt;- type_object(
   emisor = type_string(),
   fecha  = type_string(),
   total  = type_number(
@@ -2824,9 +2836,9 @@ packageVersion("mall")</pre>
 parallel_chat_structured(
   chat, as.list(facturas$texto),
   type = tipo)</pre>
-        <p class="sl-p"><strong>Obtienes:</strong> una fila por factura con <code>emisor</code>, <code>fecha</code> y <code>total</code>. Después, R comprueba que base + IVA = total.</p>
+        <p class="sl-p obt"><strong>Obtienes:</strong> una fila por factura de <code>facturas.csv</code>, con <code>emisor</code>, <code>fecha</code> y <code>total</code>. Después, R comprueba que base + IVA = total.</p>
       </div>
-      <div class="sl-card">
+      <div class="sl-card col">
         <p class="sl-k">tidyllm · incidencias → prioridad</p>
         <pre class="sl-code">esquema &lt;- tidyllm_schema(
   prioridad = field_fct(
@@ -2837,7 +2849,7 @@ llm_message(incidencia) |&gt;
   ollama_chat(.model = MODELO,
     .json_schema = esquema) |&gt;
   get_reply_data()</pre>
-        <p class="sl-p"><strong>Obtienes:</strong> un dato que solo puede ser <code>alta</code>, <code>media</code> o <code>baja</code>.</p>
+        <p class="sl-p obt"><strong>Obtienes:</strong> un dato que solo puede ser <code>alta</code>, <code>media</code> o <code>baja</code>. Se repite por cada incidencia de la tabla.</p>
       </div>
     </div>
     <p class="sl-note">Lo mismo sirve para fichas de abstracts (método, muestra, instrumentos). El formato controlado garantiza que puedas contar la respuesta, no que sea correcta. Fragmentos abreviados: el script del Studio añade conexión, ajustes y control de errores.</p>` },
@@ -2850,7 +2862,13 @@ llm_message(incidencia) |&gt;
       <div><span class="nn">3</span><h4>Comprueba</h4><p class="sl-p">En R, <code>ollamar::list_models()</code> debe mostrar tu modelo. El Studio hace esta comprobación por ti.</p></div>
       <div><span class="nn">4</span><h4>Prueba con 6 filas</h4><p class="sl-p"><code>N_PRUEBA &lt;- 6</code>. Si sale la tabla, ya puedes escalar.</p></div>
     </div>
-    <p class="sl-k sl-gap">Lo que el Studio escribe por ti según el paquete</p>
+    <p class="sl-k" style="margin:12px 0 4px">Qué contiene el script que genera el Studio (la parte C cambia según el paquete)</p>
+    <div class="sl-cols4">
+      <div><b>A · Ajustes</b>Modelo, <code>OLLAMA_URL</code>, temperatura y <code>N_PRUEBA</code>: todo editable.</div>
+      <div><b>B · Tu prompt</b>Uno de la colección de 109 o el que escribas tú, editable y con sus etiquetas.</div>
+      <div><b>C · La conexión</b>Una por paquete; fragmentos de abajo.</div>
+      <div><b>D · El proceso</b>Lee tu corpus, clasifica por lotes, controla errores y exporta un CSV.</div>
+    </div>
     <div class="sl-grid3">
       <div><p class="sl-p"><b>mall</b></p><pre class="sl-code">chat &lt;- ellmer::chat_ollama(
   base_url = OLLAMA_URL,
@@ -2865,7 +2883,7 @@ llm_use(chat)</pre></div>
     .model = MODELO,
     .ollama_server = OLLAMA_URL)</pre></div>
     </div>
-    <p class="sl-note"><code>OLLAMA_URL</code> es la dirección del servidor (por defecto <code>http://127.0.0.1:11434</code>). Con <strong>TEMPERATURA = 0</strong> se reduce la variación; registra también el entorno. Fragmentos abreviados.</p>` },
+    <p class="sl-note"><code>OLLAMA_URL</code> es la dirección del servidor. El Studio propone <code>http://127.0.0.1:11434</code>, el puerto habitual de Ollama; <strong>si tu Ollama usa otro (por ejemplo, 11435), cámbialo</strong>: <code>OLLAMA_URL &lt;- "http://127.0.0.1:11435"</code>. Con <strong>TEMPERATURA = 0</strong> se reduce la variación; registra también el entorno. Fragmentos abreviados.</p>` },
 
   { step: 'Paso 6 · Los mandos del modelo', theme: 'light', title: 'Temperatura, top-k y top-p',
     html: `
@@ -3220,8 +3238,9 @@ const PKG = {
     t: 'mall', kk: 'Guía básica · paquete de R', url: 'https://mlverse.github.io/mall/',
     que: 'Aplica un modelo de lenguaje <strong>fila por fila</strong> a una columna de texto de tu tabla y devuelve el resultado como una columna nueva. Se integra con las tuberías de <code>dplyr</code>. No necesitas entrenar nada: aprovecha lo que el modelo ya sabe.',
     fn: [['llm_classify()', 'asigna cada texto a una de tus categorías'], ['llm_extract()', 'extrae el dato que describas (p. ej., el método)'], ['llm_sentiment()', 'positivo, negativo o neutral'], ['llm_summarize()', 'resume con un máximo de palabras'], ['llm_translate()', 'traduce al idioma indicado'], ['llm_verify()', 'comprueba si una afirmación es cierta según el texto'], ['llm_custom()', 'ejecuta un prompt propio'], ['llm_vec_*()', 'versiones para vectores, útiles para probar un prompt con un solo texto']],
-    code: 'library(mall)\nllm_use("ollama", "llama3.2", seed = 100, temperature = 0)\n\ncorpus |>\n  llm_classify(abstract, labels = c("empirico", "teorico", "revision"))',
-    neg: 'resenas |>\n  llm_sentiment(texto, options = c("positivo", "negativo", "neutro"),\n                pred_name = "tono")',
+    datos: 'El nombre que escribes dentro de <code>llm_classify(abstract, …)</code> es el de una <strong>columna de tu tabla</strong>. La línea <code>read_csv("abstracts.csv")</code> es la que lee tu archivo (un CSV con una fila por artículo y una columna llamada <code>abstract</code>; con «;» como separador usa <code>read_csv2()</code>). Con una sola orden mall recorre las 50 o las 5.000 filas: no se trabaja texto a texto. Si tus abstracts están en un archivo de Scopus o Web of Science, el Studio lo lee por ti.',
+    code: 'library(mall)\nlibrary(readr)\n\n# 1) Lee tu archivo: una fila por artículo, con una columna «abstract»\ncorpus <- read_csv("abstracts.csv")\n\n# 2) Elige el modelo local\nllm_use("ollama", "llama3.2", seed = 100, temperature = 0)\n\n# 3) Clasifica TODA la columna «abstract» de una vez\ncorpus |>\n  llm_classify(abstract, labels = c("empirico", "teorico", "revision"))',
+    neg: 'resenas <- read_csv("resenas.csv")   # columna «texto»: una reseña por fila\n\nresenas |>\n  llm_sentiment(texto, options = c("positivo", "negativo", "neutro"),\n                pred_name = "tono")',
     cuando: 'Quieres resultados en columnas con muy pocas líneas de código y una tarea estándar.',
     ojo: ['La respuesta debe coincidir con una de tus etiquetas; si no, obtendrás <code>NA</code>. Usa etiquetas cortas, en minúsculas y sin tildes.', 'Las predicciones no son infalibles y el coste es tiempo de cómputo: prueba primero con pocas filas y revisa una muestra a mano.']
   },
@@ -3229,8 +3248,9 @@ const PKG = {
     t: 'ellmer', kk: 'Guía básica · paquete de R', url: 'https://ellmer.tidyverse.org/',
     que: 'Interfaz de R para conversar con modelos de lenguaje de muchos proveedores (entre ellos <strong>Ollama</strong>, que se ejecuta en tu equipo). Ofrece respuesta en streaming, llamadas a funciones (<em>tools</em>) y <strong>extracción de datos estructurados</strong>. Lo mantiene el equipo del tidyverse.',
     fn: [['chat_ollama()', 'crea la conexión con un modelo local'], ['$chat()', 'envía un mensaje; el objeto de chat conserva el historial'], ['type_object(), type_enum()…', 'describen el esquema de la respuesta (campos y valores permitidos)'], ['parallel_chat_structured()', 'procesa muchos textos en paralelo y devuelve una tabla']],
-    code: 'library(ellmer)\nchat <- chat_ollama(model = "llama3.2")\nchat$chat("Resume en una frase qué es un análisis bibliométrico.")',
-    neg: 'chat <- chat_ollama(model = "llama3.2")\nchat$chat_structured(\n  "FACTURA A-77 · Imprenta Triana · Total: 217,80 €",\n  type = type_object(emisor = type_string(), total = type_number()))',
+    datos: 'Aquí también hay un <strong>dataset</strong>: <code>read_csv("abstracts.csv")</code> lee tu archivo (una fila por artículo, con una columna <code>abstract</code>) y <code>parallel_chat_structured()</code> envía <strong>toda la columna</strong> al modelo, varios textos a la vez, y devuelve una tabla con un resultado por fila. La línea <code>chat$chat(…)</code> sirve solo para <em>probar con un texto</em> que la conexión funciona.',
+    code: 'library(ellmer)\nlibrary(readr)\n\nchat <- chat_ollama(model = "llama3.2")\n\n# Prueba rápida con UN texto (solo para comprobar la conexión)\nchat$chat("Resume en una frase qué es un análisis bibliométrico.")\n\n# Uso real: toda la columna «abstract» de tu archivo\ncorpus   <- read_csv("abstracts.csv")\nprompts  <- as.list(paste("Resume en una frase:", corpus$abstract))\nresumenes <- parallel_chat_structured(\n  chat, prompts,\n  type = type_object(resumen = type_string()))\ncorpus <- dplyr::bind_cols(corpus, resumenes)',
+    neg: 'chat <- chat_ollama(model = "llama3.2")\nfacturas <- read_csv("facturas.csv")   # columna «texto»: una factura por fila\n\nparallel_chat_structured(\n  chat, as.list(facturas$texto),\n  type = type_object(emisor = type_string(), total = type_number()))',
     cuando: 'Necesitas que la salida respete un esquema (por ejemplo, categorías permitidas) o quieres controlar la conversación con más detalle.',
     ojo: ['Hay más líneas de código que en mall.', 'El chat guarda el historial: para procesar muchos artículos independientes conviene hacerlo con las funciones <code>parallel_chat_*()</code> (el script del Studio lo hace así), no con un único chat que acumula mensajes.', 'Comprueba también el acierto: un formato válido no garantiza una respuesta correcta.']
   },
@@ -3238,8 +3258,9 @@ const PKG = {
     t: 'tidyllm', kk: 'Guía básica · paquete de R', url: 'https://github.com/edubruell/tidyllm',
     que: 'Interfaz unificada para varios proveedores de modelos de lenguaje, en la nube y locales (entre ellos Ollama), con estilo de <strong>tuberías</strong> (<code>|></code>). Construyes un mensaje, lo envías a un proveedor y recuperas la respuesta; cada paso devuelve un objeto nuevo, sin efectos secundarios.',
     fn: [['llm_message()', 'crea el mensaje (y permite adjuntar imágenes con <code>.media</code>)'], ['chat()', 'envía la conversación a un proveedor'], ['ollama()', 'indica que el proveedor es un modelo local de Ollama'], ['get_reply()', 'extrae el texto de la respuesta']],
-    code: 'library(tidyllm)\nllm_message("Resume en una frase qué es un análisis bibliométrico.") |>\n  chat(ollama(.model = "llama3.2")) |>\n  get_reply()',
-    neg: 'llm_message("Resume en 20 palabras: el pedido 48213 lleva cinco días en reparto y el cliente lo necesita antes del viernes.") |>\n  chat(ollama(.model = "llama3.2")) |>\n  get_reply()',
+    datos: 'El mensaje se construye con el texto de <strong>cada fila de tu tabla</strong>: <code>read_csv("abstracts.csv")</code> lee el archivo y <code>map_chr()</code> repite la tubería por cada abstract, sin que tengas que copiar los textos uno a uno. El primer bloque sirve para <em>probar con un texto</em>.',
+    code: 'library(tidyllm)\nlibrary(readr)\nlibrary(purrr)\n\n# Prueba rápida con UN texto\nllm_message("Resume en una frase qué es un análisis bibliométrico.") |>\n  chat(ollama(.model = "llama3.2")) |>\n  get_reply()\n\n# Uso real: una respuesta por cada fila del archivo\ncorpus <- read_csv("abstracts.csv")\ncorpus$resumen <- map_chr(corpus$abstract, \\(x)\n  llm_message(paste("Resume en una frase:", x)) |>\n    chat(ollama(.model = "llama3.2")) |>\n    get_reply())',
+    neg: 'incidencias <- read_csv("incidencias.csv")   # columna «descripcion»\nincidencias$resumen <- map_chr(incidencias$descripcion, \\(x)\n  llm_message(paste("Resume en 20 palabras:", x)) |>\n    chat(ollama(.model = "llama3.2")) |>\n    get_reply())',
     cuando: 'Encadenas pasos (por ejemplo, continuar una conversación con otro modelo) y prefieres la sintaxis del tidyverse.',
     ojo: ['El script del Studio usa la variante <code>ollama_chat()</code> y procesa los artículos uno a uno.', 'Si cambias de proveedor en la nube necesitarás una clave de API; con Ollama local no.']
   }
@@ -4080,6 +4101,7 @@ if (typeof module !== 'undefined') module.exports = { FAQ, GLOSSARY };
     $('#pkg-body').innerHTML = '<div class="pkg">'
       + '<h3>Qué es</h3><p>' + d.que + '</p>'
       + '<h3>Funciones que debes conocer</h3><dl>' + d.fn.map(f => '<dt>' + esc(f[0]) + '</dt><dd>' + f[1] + '</dd>').join('') + '</dl>'
+      + (d.datos ? '<h3>De dónde salen los datos</h3><p>' + d.datos + '</p>' : '')
       + '<h3>Ejemplo mínimo con Ollama</h3><pre class="sl-code">' + esc(d.code) + '</pre>'
       + (d.neg ? '<h3>Ejemplo de empresa</h3><pre class="sl-code">' + esc(d.neg) + '</pre>' : '')
       + '<h3>Úsalo cuando…</h3><p>' + d.cuando + '</p>'
