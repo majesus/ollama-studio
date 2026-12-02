@@ -23,6 +23,7 @@ Garantías de seguridad (las impone este programa, no el modelo)
   · Nunca borra archivos. Antes de sustituir uno, guarda una copia en _copias_seguridad.
   · Ningún archivo se escribe sin que pulses «Confirmar» en la página.
   · Anota cada acción en _registro_asistente.txt, dentro de la carpeta.
+  · Muestra siempre la ruta completa de la carpeta y permite abrirla o copiarla.
   · Solo usa la biblioteca estándar de Python: no instala nada ni envía datos a internet.
 """
 
@@ -300,6 +301,28 @@ def escribir(nombre, contenido, motivo=""):
               + (f"; copia previa en _copias_seguridad/{copia}" if copia else "; archivo nuevo")
               + (f"; motivo: {motivo}" if motivo else ""))
     return {"ok": True, "nombre": ruta.name, "copia": copia}
+
+
+def abrir_carpeta_sistema(sub=""):
+    """Abre la carpeta de trabajo (o su subcarpeta de copias) en el Explorador / Finder."""
+    carpeta = ESTADO["carpeta"]
+    if not carpeta:
+        raise ValueError("Primero elige una carpeta de trabajo.")
+    destino = carpeta
+    if sub == "copias" and (carpeta / "_copias_seguridad").is_dir():
+        destino = carpeta / "_copias_seguridad"
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(str(destino))  # noqa: E1101  (solo existe en Windows)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(destino)])
+        else:
+            subprocess.Popen(["xdg-open", str(destino)])
+    except (OSError, AttributeError):
+        raise ValueError("No he podido abrir la carpeta automáticamente. Usa «Copiar ruta» y pégala en la barra "
+                         "de direcciones del Explorador (Windows) o en Finder → Ir → Ir a la carpeta (macOS).")
+    registrar(f"ABIERTA la carpeta en el explorador de archivos ({destino.name})")
+    return {"ok": True, "ruta": str(destino)}
 
 
 def elegir_carpeta_dialogo():
@@ -826,6 +849,8 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/api/carpeta/ejemplo":
             destino = crear_ejemplo()
             return self.rutas("/api/carpeta", {"ruta": str(destino)})
+        if ruta == "/api/abrir":
+            return abrir_carpeta_sistema(d.get("sub", ""))
         if ruta == "/api/archivos":
             return {"archivos": listar_archivos()}
         if ruta == "/api/leer":
@@ -933,6 +958,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 dialog .dh{background:var(--ink);color:#fff;padding:12px 16px;font:900 15px var(--sans);text-transform:uppercase}
 dialog .db{padding:16px}dialog .df{padding:12px 16px;border-top:1px solid var(--g300);display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .hint{font-size:14px;color:var(--g500)}
+.barra{background:#fff;border-bottom:1px solid var(--ink);padding:8px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.barra .l2{font:900 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--red)}
+.barra code{flex:1;min-width:200px;word-break:break-all;font-size:13px}
+.btn.sm{padding:6px 12px;min-height:34px;font-size:11px}
 code{font-family:var(--mono);background:var(--g100);border:1px solid var(--g200);padding:1px 5px;font-size:.9em}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media (max-width:860px){.wrap{grid-template-columns:1fr}nav{display:flex;overflow:auto;border-right:0;border-bottom:1px solid var(--ink);padding:0}
@@ -946,6 +975,8 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
     <div title="Carpeta"><i class="dot" id="d-car"></i><span id="s-car">Carpeta: sin elegir</span></div>
   </div>
 </header>
+<div class="barra" id="barra" hidden><span class="l2">Carpeta de trabajo</span><code id="b-ruta-txt"></code>
+  <button class="btn sm" id="b-abrir" type="button">Abrir carpeta</button><button class="btn sm" id="b-copiar" type="button">Copiar ruta</button></div>
 <div class="wrap">
 <nav aria-label="Ejercicios">
   <button type="button" data-v="prep" class="on"><small>Paso 0</small>Preparación</button>
@@ -1088,7 +1119,18 @@ function pintarEstado() {
   $("#d-car").className = "dot " + (E.carpeta ? "ok" : "no");
   $("#s-car").textContent = E.carpeta ? "Carpeta: " + E.carpeta : "Carpeta: sin elegir";
   $("#s-car").title = E.carpeta || "";
+  $("#barra").hidden = !E.carpeta; $("#b-ruta-txt").textContent = E.carpeta || "";
 }
+async function abrirCarpeta(sub) {
+  try { await api("/api/abrir", {sub: sub || ""}); } catch (e) { await dialogo("No se pudo abrir", `<div class="note">${esc(e.message)}</div><p>Ruta de la carpeta:</p><div class="out">${esc(E.carpeta)}</div>`, [["Aceptar", true, "dark"]]); }
+}
+async function copiarRuta() {
+  try { await navigator.clipboard.writeText(E.carpeta); $("#b-copiar").textContent = "¡Ruta copiada!"; }
+  catch (e) { await dialogo("Copia la ruta", `<p>Selecciona el texto y pulsa Ctrl + C (Cmd + C en Mac):</p><div class="out" style="user-select:all">${esc(E.carpeta)}</div>`, [["Aceptar", true, "dark"]]); }
+  setTimeout(() => { $("#b-copiar").textContent = "Copiar ruta"; }, 1800);
+}
+$("#b-abrir").onclick = () => abrirCarpeta();
+$("#b-copiar").onclick = copiarRuta;
 function kb(n) { return n < 1024 ? n + " B" : (n / 1024).toFixed(1) + " KB"; }
 function pintarArchivos() {
   const leg = E.archivos.filter(a => a.legible);
@@ -1143,7 +1185,9 @@ async function usarCarpeta(ruta, extra) {
     const r = ruta === "ejemplo" ? await api("/api/carpeta/ejemplo") : ruta === "dialogo" ? await api("/api/carpeta/dialogo") : await api("/api/carpeta", {ruta});
     if (r.cancelado) return;
     await estado();
-    aviso("#car-msg", "ok", `<b>✓ Carpeta lista:</b> ${esc(r.carpeta)}<br>${r.archivos.length} archivos visibles. ${extra || ""}`);
+    aviso("#car-msg", "ok", `<b>✓ Carpeta lista.</b> Está en tu ordenador, en esta ruta:<div class="out" style="margin:8px 0;max-height:none">${esc(r.carpeta)}</div>${r.archivos.length} archivos visibles. ${extra || ""}
+      <div class="row" style="margin-top:8px"><button class="btn sm dark" type="button" id="m-abrir">Abrir carpeta en el explorador</button><button class="btn sm" type="button" id="m-copiar">Copiar ruta</button></div>`);
+    $("#m-abrir").onclick = () => abrirCarpeta(); $("#m-copiar").onclick = copiarRuta;
   } catch (e) { aviso("#car-msg", "", esc(e.message)); }
 }
 $("#b-ejemplo").onclick = () => usarCarpeta("ejemplo", "Son correos ficticios: puedes experimentar sin riesgo.");
@@ -1205,7 +1249,7 @@ async function guardarConConfirmacion(nombre, contenido, motivo) {
   const ok = await dialogo("¿Guardar el archivo?", cuerpo, [["Cancelar", false], ["Confirmar y guardar", true, "red"]], () => $("#dlg-nom").value);
   if (!ok) return false;
   try { const r = await api("/api/escribir", {nombre: ok, contenido, confirmado: true, motivo});
-    await dialogo("Guardado", `<p>✓ Se ha guardado <b>${esc(r.nombre)}</b>.${r.copia ? ` La versión anterior está en <code>_copias_seguridad/${esc(r.copia)}</code>.` : ""}</p><p>Puedes abrirlo desde el Explorador de archivos (o el Finder).</p>`, [["Aceptar", true, "dark"]]);
+    await dialogo("Guardado", `<p>✓ Se ha guardado <b>${esc(r.nombre)}</b>.${r.copia ? ` La versión anterior está en <code>_copias_seguridad/${esc(r.copia)}</code>.` : ""}</p><p>Puedes abrirlo desde el Explorador de archivos (o el Finder).</p>`, [["Abrir carpeta", false, ""], ["Aceptar", true, "dark"]]).then(v => { if (v === false) abrirCarpeta(); });
     refrescar(); return true;
   } catch (e) { await dialogo("No se ha guardado", `<div class="note">${esc(e.message)}</div>`, [["Aceptar", true, "dark"]]); return false; }
 }
