@@ -491,7 +491,7 @@
    "titulo": "Cláusulas clave de contratos",
    "objetivo": "Localizar en cada contrato la duración, la renovación, las penalizaciones y la jurisdicción, y señalar cláusulas que merecen atención.",
    "tipo": "archivos_csv",
-   "entrada": "Contratos en texto, uno por archivo.",
+   "entrada": "Contratos en texto, Word (.docx) o PDF, uno por archivo. También puede leerse una hoja de Excel (.xlsx), por ejemplo un anexo de tarifas.",
    "salida": "Un CSV con una fila por contrato.",
    "archivo_salida": "clausulas_contratos.csv",
    "campos": [
@@ -534,6 +534,63 @@
      "contrato_01.txt": "CONTRATO DE SERVICIOS (ficticio)\nPartes: Estudio Gráfico Ejemplo, S. L. (proveedor) y Comercial Ejemplo, S. A. (cliente).\nDuración: 12 meses desde el 1 de enero de 2027, con renovación tácita anual salvo aviso con 30 días de antelación.\nPrecio: 1.500 euros mensuales.\nPenalización por resolución anticipada: el cliente abonará el 50 % de las mensualidades restantes.\nJurisdicción: tribunales de Sevilla.",
      "contrato_02.txt": "CONTRATO DE ARRENDAMIENTO DE LOCAL (ficticio)\nArrendador: Inmuebles Ejemplo; arrendatario: Cafetería Ejemplo.\nDuración: 5 años; prórroga por periodos de un año si ninguna parte comunica lo contrario con 3 meses de preaviso.\nRenta: 900 euros al mes, actualizable anualmente según IPC.\nLa fianza es de dos mensualidades. El arrendatario no puede subarrendar sin autorización escrita.\nJurisdicción: juzgados de Córdoba.",
      "contrato_03.txt": "ACUERDO DE CONFIDENCIALIDAD (ficticio)\nEntre Laboratorio Ejemplo y Consultora Ejemplo.\nLa obligación de confidencialidad durará 3 años desde la firma. No se prevé renovación.\nEl incumplimiento dará lugar a una indemnización de 30.000 euros, sin perjuicio de otras acciones. Ley aplicable: española."
+    },
+    "binarios": {
+     "contrato_04_suministro.pdf": {
+      "tipo": "pdf",
+      "lineas": [
+       "CONTRATO DE SUMINISTRO (ficticio)",
+       "",
+       "Partes: Distribuciones Ejemplo, S. L. (proveedor) y Panadería Ejemplo, S. C. (cliente).",
+       "Duración: 24 meses desde el 1 de enero de 2026.",
+       "Renovación: se prorroga por periodos de 12 meses salvo aviso con 60 días de antelación.",
+       "Penalización: 2 % del pedido por cada semana de retraso en la entrega.",
+       "",
+       "Ley aplicable y jurisdicción: derecho español; tribunales de Valencia.",
+       "Cláusula de exclusividad: el cliente solo comprará harina al proveedor durante la vigencia del contrato."
+      ]
+     },
+     "contrato_05_licencia.docx": {
+      "tipo": "docx",
+      "parrafos": [
+       "LICENCIA DE USO DE SOFTWARE (ficticio)",
+       "Partes: Soluciones Ejemplo, S. A. (licenciante) y Gestoría Ejemplo, S. L. (licenciataria).",
+       "Duración: 3 años desde la firma; no se renueva automáticamente.",
+       "Penalización: 10 % de la cuota anual si se resuelve el contrato antes de tiempo.",
+       "Jurisdicción: tribunales de Sevilla.",
+       "Atención: la licenciante puede modificar el precio con un preaviso de 15 días."
+      ]
+     },
+     "anexo_06_tarifas.xlsx": {
+      "tipo": "xlsx",
+      "hoja": "Tarifas",
+      "filas": [
+       [
+        "Servicio",
+        "Tarifa mensual (EUR)",
+        "Penalización por retraso (%)",
+        "Vigencia"
+       ],
+       [
+        "Mantenimiento básico",
+        120,
+        2,
+        "2026"
+       ],
+       [
+        "Soporte ampliado",
+        260,
+        3,
+        "2026"
+       ],
+       [
+        "Formación (por jornada)",
+        450,
+        0,
+        "2026"
+       ]
+      ]
+     }
     }
    },
    "temperatura": 0
