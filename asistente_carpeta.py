@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-OLLAMA-STUDIO · ASISTENTE DE CARPETA  (versión 1.3.1, diciembre de 2026)
+OLLAMA-STUDIO · ASISTENTE DE CARPETA  (versión 1.3.2, diciembre de 2026)
 Ejercicios de «Ollama-Studio»: https://majesus.github.io/ollama-studio/
 
 Qué hace
@@ -57,7 +57,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 FECHA_VERSION = "2 de diciembre de 2026"
 URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
 
@@ -96,7 +96,7 @@ LIMITES_AJUSTES = {"temperatura": (0.0, 2.0, float), "top_p": (0.05, 1.0, float)
                    "num_ctx": (512, 131072, int)}
 ESTADO = {"carpeta": None, "contexto": None, "salida": None, "proveedor": "ollama",
           "url": PROVEEDORES["ollama"]["url"], "modelo": "", "clave": "",
-          "ajustes": {k: None for k in LIMITES_AJUSTES}}
+          "ajustes": {k: None for k in LIMITES_AJUSTES}, "probado": None}
 CERROJO = threading.Lock()
 
 # Sin proxy para las llamadas al modelo local (evita que un proxy corporativo las desvíe).
@@ -1737,6 +1737,19 @@ def autoprueba():
 # --------------------------------------------------------------------------------------
 # Servidor web local
 # --------------------------------------------------------------------------------------
+class ServidorExclusivo(ThreadingHTTPServer):
+    """Un puerto ocupado debe fallar. Por defecto HTTPServer activa SO_REUSEADDR, que en Windows permite que
+    DOS programas escuchen en el mismo puerto: el navegador seguiría hablando con el asistente antiguo
+    aunque la ventana negra muestre la versión nueva."""
+    # En Linux y macOS SO_REUSEADDR solo permite reabrir tras cerrar (no compartir); en Windows se sustituye por uso exclusivo.
+    allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class Manejador(BaseHTTPRequestHandler):
     server_version = "AsistenteCarpeta/" + VERSION
 
@@ -1790,6 +1803,7 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/api/estado":
             return {"carpeta": str(ESTADO["carpeta"] or ""), "proveedor": ESTADO["proveedor"],
                     "url": ESTADO["url"], "modelo": ESTADO["modelo"], "proveedores": PROVEEDORES,
+                    "probado": ESTADO["probado"] == (ESTADO["proveedor"], ESTADO["url"], ESTADO["modelo"]) and bool(ESTADO["modelo"]),
                     "archivos": listar_archivos(), "contexto": str(ESTADO["contexto"] or ""), "salida": str(ESTADO["salida"] or ""),
                     "archivos_contexto": listar_archivos(ESTADO["contexto"]), "ajustes": ESTADO["ajustes"], "version": VERSION, "fecha": FECHA_VERSION, "huella": huella_archivo(), "archivo": str(Path(__file__).resolve()), "url_version": URL_VERSION, "python": sys.version.split()[0],
                     "dir_script": str(DIR_SCRIPT), "ext_lectura": sorted(EXT_LECTURA)}
@@ -1816,6 +1830,7 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/api/probar":
             r = chat([{"role": "user", "content": "Responde únicamente con la palabra: FUNCIONA"}],
                      temperatura=0, max_tokens=20)
+            ESTADO["probado"] = (ESTADO["proveedor"], ESTADO["url"], ESTADO["modelo"])
             return {"ok": True, "respuesta": r["contenido"][:200], "segundos": r["segundos"]}
         if ruta == "/api/carpeta":
             msg = asignar_carpeta(d.get("ruta", ""), d.get("rol") or "entrada")
@@ -1956,6 +1971,7 @@ h2{font:900 17px var(--sans);text-transform:uppercase;margin:26px 0 8px}
 .conok{font-size:13px;color:var(--ok);margin:8px 0;font-weight:700}
 .note{border-left:5px solid var(--red);background:rgba(255,46,0,.07);padding:12px 14px;margin:12px 0;font-size:15px}
 .integ{max-width:1400px;margin:18px auto 28px;padding:12px 18px;border-top:3px solid var(--ink,#111);font-size:13.5px;line-height:1.5;color:#444}.integ p{margin:0}.integ a{color:inherit;font-weight:700}
+.pasos{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}.pasos .p{border:2px solid var(--g300);color:var(--g500);padding:5px 10px;font-size:13px;font-weight:700;background:var(--white)}.pasos .p.hecho{border-color:var(--ok);color:var(--ok)}.pasos .p.aqui{border-color:var(--red);color:var(--ink)}.vacio{border-left:5px solid var(--warn);background:rgba(180,83,9,.09);padding:12px 14px;margin:0;font-size:15px}.vacio .row{margin-top:8px}
 .note.ok{border-color:var(--ok);background:rgba(30,122,70,.09)}.note.warn{border-color:var(--warn);background:rgba(180,83,9,.09)}
 .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:#fff;padding:10px 16px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.07em;min-height:42px}
 .btn:hover{background:var(--ink);color:#fff}.btn.red{background:var(--red);border-color:var(--red);color:#fff}.btn.red:hover{background:var(--ink);border-color:var(--ink)}
@@ -2059,8 +2075,8 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   </div>
 </header>
 <div id="v-aviso" style="max-width:1400px;margin:0 auto"></div>
-<div class="barra" id="barra" hidden><span class="l2">Carpeta de trabajo</span><code id="b-ruta-txt"></code>
-  <button class="btn sm" id="b-abrir" type="button">Abrir carpeta</button><button class="btn sm" id="b-copiar" type="button">Copiar ruta</button>
+<div class="barra" id="barra"><span class="l2">Carpeta de trabajo</span><code id="b-ruta-txt"></code><span class="tag" id="b-origen"></span>
+  <button class="btn sm red" id="b-cambiar" type="button">Cambiar</button><button class="btn sm" id="b-abrir" type="button">Abrir carpeta</button><button class="btn sm" id="b-copiar" type="button">Copiar ruta</button>
   <span class="hint" id="b-extra"></span></div>
 <div class="wrap">
 <nav aria-label="Ejercicios">
@@ -2138,36 +2154,37 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 <section data-p="e1" hidden>
   <div class="kk">Ejercicio 1 · Solo lectura</div><h1>Leer archivos y preguntar</h1>
   <p class="lead">El modelo lee los archivos que marques y responde. <b>No se modifica nada.</b> Objetivo: comprobar que el modelo responde con lo que dice el texto y detectar cuándo inventa.</p>
-  <label class="l">1 · Marca de 1 a 5 archivos</label><div class="files" id="e1-files"></div>
-  <label class="l" for="e1-q">2 · Qué quieres saber</label>
+  <label class="l">2 · Archivos: marca de 1 a 5</label><div class="files" id="e1-files"></div>
+  <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="e1-all">Marcar los 5 primeros</button><button class="btn sm" type="button" id="e1-none">Desmarcar</button><label class="hint" for="e1-ext">Mostrar:</label><select id="e1-ext" data-ext="e1"></select></div>
+  <label class="l" for="e1-q">3 · Instrucción: qué quieres saber</label>
   <div class="row" id="e1-presets"></div>
   <textarea id="e1-q">Resume este correo en tres frases: quién escribe, qué pide y qué plazo menciona.</textarea>
   <div class="row" style="margin-top:10px"><button class="btn red" id="e1-go" type="button">Preguntar al modelo</button><span id="e1-st" class="hint"></span></div>
-  <div id="e1-out"></div>
+  <label class="l" style="margin-top:14px">4 · Resultado</label><div id="e1-out"></div>
 </section>
 
 <section data-p="e2" hidden>
   <div class="kk">Ejercicio 2</div><h1>Resumir correos y volcarlos en un CSV</h1>
   <p class="lead">El asistente lee <b>cada correo por separado</b>, pide al modelo un resumen, una categoría, una urgencia y una acción, y prepara una tabla. Remitente, fecha y asunto <b>no los decide el modelo</b>: se copian de las cabeceras del correo. El CSV solo se guarda si lo confirmas.</p>
-  <label class="l">1 · Correos que se van a resumir</label><div class="files" id="e2-files"></div>
-  <div class="row" style="margin-top:6px"><button class="btn" type="button" id="e2-all">Marcar todos</button><button class="btn" type="button" id="e2-none">Desmarcar</button></div>
-  <label class="l" for="e2-cat">2 · Categorías permitidas (separadas por comas)</label>
+  <label class="l">2 · Archivos: correos que se van a resumir</label><div class="files" id="e2-files"></div>
+  <div class="row" style="margin-top:6px"><button class="btn" type="button" id="e2-all">Marcar todos</button><button class="btn" type="button" id="e2-none">Desmarcar</button><label class="hint" for="e2-ext">Mostrar:</label><select id="e2-ext" data-ext="e2"></select></div>
+  <label class="l" for="e2-cat">3 · Instrucción: categorías permitidas (separadas por comas)</label>
   <input type="text" id="e2-cat" value="Pedido, Reclamación, Factura, Consulta, Proveedor, Otro">
   <div class="row" style="margin-top:12px"><button class="btn red" id="e2-go" type="button">Resumir correos</button><button class="btn" id="e2-stop" type="button" hidden>Detener</button><span id="e2-st" class="hint"></span></div>
   <div class="prog" id="e2-prog" hidden><i></i></div>
-  <div id="e2-out"></div>
+  <label class="l" style="margin-top:14px">4 · Resultado</label><div id="e2-out"></div>
 </section>
 
 <section data-p="e3" hidden>
   <div class="kk">Ejercicio 3</div><h1>Modificar un archivo, con confirmación</h1>
   <p class="lead">Antes de corregir, pulsa <b>Ver</b> para leer el archivo original. El modelo <b>propone</b> una versión nueva y tú ves los cambios marcados: <span class="chip-add">verde fluorescente y subrayado = se añade</span> <span class="chip-del">rosa fluorescente y tachado = se quita</span>. Tú decides. Por defecto se guarda <b>como archivo nuevo</b>; el original queda intacto.</p>
   <div class="grid2">
-    <div><label class="l" for="e3-file">1 · Archivo</label><div class="row"><select id="e3-file" style="flex:1;min-width:180px"></select><button class="ojo" type="button" id="e3-ver" title="Leer el archivo original">VER</button></div></div>
-    <div><label class="l" for="e3-pre">2 · Instrucción</label><select id="e3-pre"></select></div>
+    <div><label class="l" for="e3-file">2 · Archivo</label><div class="row"><select id="e3-file" style="flex:1;min-width:180px"></select><button class="ojo" type="button" id="e3-ver" title="Leer el archivo original">VER</button></div></div>
+    <div><label class="l" for="e3-pre">3 · Instrucción</label><select id="e3-pre"></select></div>
   </div>
   <textarea id="e3-ins" style="margin-top:8px"></textarea>
   <div class="row" style="margin-top:10px"><button class="btn red" id="e3-go" type="button">Proponer cambios</button><span id="e3-st" class="hint"></span></div>
-  <div id="e3-out"></div>
+  <div id="e3-vacio"></div><label class="l" style="margin-top:14px">4 · Resultado</label><div id="e3-out"></div>
 </section>
 
 <section data-p="e4" hidden>
@@ -2176,6 +2193,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <div class="row" id="e4-presets"></div>
   <textarea id="e4-q">Lee los correos que hablan de reclamaciones y escribe un archivo respuestas_reclamaciones.md con un borrador de respuesta cortés para cada uno.</textarea>
   <div class="row" style="margin-top:10px"><button class="btn red" id="e4-go" type="button">Enviar</button><button class="btn" id="e4-new" type="button">Nueva conversación</button><span id="e4-st" class="hint"></span></div>
+  <label class="l" style="margin-top:14px">4 · Resultado: la conversación</label>
   <div class="chat" id="e4-chat" style="margin-top:12px"><p class="hint" style="margin:4px">Aquí verás la conversación y cada acción del asistente.</p></div>
 </section>
 
@@ -2194,14 +2212,21 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <p class="lead" id="t-obj">Escriba sus instrucciones, elija las carpetas de entrada, contexto y salida, y guarde la configuración para reutilizarla.</p>
   <div id="t-aviso"></div>
 
-  <div class="box paso"><h3>1 · Carpetas</h3>
+  <div class="box paso"><h3>1 · Carpeta de trabajo (y carpetas opcionales)</h3>
     <p class="hint" style="margin-top:0">El asistente solo toca las carpetas que usted elija aquí. Use siempre <b>copias</b> y carpetas creadas para el ejercicio.</p>
     <div id="t-datos" role="status"></div>
     <div id="t-carpetas"></div>
     <div class="row" style="margin-top:8px"><button class="btn" type="button" id="t-ejemplo" hidden>Volver a los datos de ejemplo de este caso</button><span class="hint" id="t-ejemplo-st"></span></div>
   </div>
 
-  <div class="box paso"><h3>2 · Qué debe hacer el modelo</h3>
+  <div class="box paso"><h3>2 · Archivos que se procesan</h3>
+    <div id="t-ent-files-box"><label class="l">Archivos de la carpeta de entrada</label><div class="files" id="t-files"></div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="t-all">Marcar todos</button><button class="btn sm" type="button" id="t-none">Desmarcar</button></div></div>
+    <div id="t-csv-box" hidden><label class="l" for="t-csv">Archivo CSV de la carpeta de entrada</label><select id="t-csv"></select></div>
+    <div id="t-ctx-box" hidden><label class="l">Material de contexto (de la carpeta de contexto; se envía junto a las instrucciones)</label><div class="files" id="t-ctx"></div></div>
+  </div>
+
+  <div class="box paso"><h3>3 · Instrucción: qué debe hacer el modelo</h3>
     <div class="grid2">
       <div><label class="l" for="t-tit">Título</label><input type="text" id="t-tit"></div>
       <div><label class="l" for="t-tipo">Tipo de tarea</label><select id="t-tipo">
@@ -2225,7 +2250,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
     </div>
   </div>
 
-  <div class="box paso"><h3>3 · Skill o instrucciones en un archivo (opcional)</h3>
+  <div class="box paso"><h3>Skill o instrucciones en un archivo (opcional)</h3>
     <p style="margin-top:0">Puede cargar un archivo <b>.md</b> de instrucciones, un <b><code>SKILL.md</code></b> o un <b>.zip</b> de skill (con sus carpetas <code>references</code> y <code>assets</code>). El asistente <b>copia su contenido en las instrucciones del modelo</b>; solo se leen textos, nunca se ejecuta nada.</p>
     <div class="row"><input type="file" id="t-skill" accept=".md,.markdown,.txt,.zip" aria-label="Cargar skill o instrucciones"><button class="btn sm" type="button" id="t-skill-q" hidden>Quitar</button></div>
     <div id="t-skill-info"></div>
@@ -2235,17 +2260,10 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
     </details>
   </div>
 
-  <div class="box paso"><h3>4 · Qué se procesa</h3>
-    <div id="t-ent-files-box"><label class="l">Archivos de la carpeta de entrada</label><div class="files" id="t-files"></div>
-      <div class="row" style="margin-top:6px"><button class="btn sm" type="button" id="t-all">Marcar todos</button><button class="btn sm" type="button" id="t-none">Desmarcar</button></div></div>
-    <div id="t-csv-box" hidden><label class="l" for="t-csv">Archivo CSV de la carpeta de entrada</label><select id="t-csv"></select></div>
-    <div id="t-ctx-box" hidden><label class="l">Material de contexto (de la carpeta de contexto; se envía junto a las instrucciones)</label><div class="files" id="t-ctx"></div></div>
-  </div>
-
   <div class="row"><button class="btn red" id="t-go" type="button">Ejecutar</button><button class="btn" id="t-stop" type="button" hidden>Detener</button>
     <button class="btn" id="t-guardar" type="button">Guardar como mi tarea</button><button class="btn" id="t-borrar" type="button" hidden>Borrar esta tarea</button><span id="t-st" class="hint"></span></div>
   <div class="prog" id="t-prog" hidden><i></i></div>
-  <div id="t-out"></div>
+  <label class="l" style="margin-top:14px">4 · Resultado</label><div id="t-out"></div>
 </section>
 
 <section data-p="seg" hidden>
@@ -2297,6 +2315,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 const TOKEN = "__TOKEN__";
 const $ = (s, c) => (c || document).querySelector(s), $$ = (s, c) => [...(c || document).querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const UI_VERSION = "__VERSION__";
 let E = {archivos: []}, filas = [], parar = false, conv = [];
 
 async function api(ruta, datos) {
@@ -2351,6 +2370,8 @@ $$("dialog").forEach(d => {
 /* ---------- estado ---------- */
 async function estado() {
   E = await api("/api/estado");
+  if (E.version && E.version !== UI_VERSION) { const av = $("#v-aviso"); if (av) av.innerHTML = '<div class="note warn" role="alert"><b>La página y el programa tienen versiones distintas</b> (página ' + esc(UI_VERSION) + ', programa ' + esc(E.version) + '). Cierra todas las ventanas negras del asistente y ábrelo de nuevo.</div>'; }
+  if (!estadoCargado) { estadoCargado = true; if (E.probado) { modeloOk = true; falloConexion = ""; } }
   { const vf = $("#v-fecha"); if (vf) vf.textContent = "· " + E.fecha + " · huella " + E.huella.slice(0, 12); const vb = $("#v-buscar"); if (vb) vb.onclick = buscarVersion; }
   $("#dir-script").textContent = E.dir_script;
   if (!$("#prov").options.length) {
@@ -2361,14 +2382,16 @@ async function estado() {
   if (E.ajustes && !Object.keys(ajValores).length) { ajValores = Object.assign({}, E.ajustes); pintarAjustes(); }
   pintarEstado(); pintarArchivos(); if (typeof pintarCarpetas === "function") { pintarCarpetas(); rellenarListas(); }
 }
-let modeloOk = false, falloConexion = "";
+let modeloOk = false, falloConexion = "", estadoCargado = false;
 function pintarEstado() {
   $("#d-mod").className = "dot " + (modeloOk ? "ok" : E.modelo ? "" : "no");
   $("#s-mod").textContent = E.modelo ? `Modelo: ${E.modelo}${modeloOk ? " ✓" : " (sin probar)"}` : "Modelo: sin elegir";
   $("#d-car").className = "dot " + (E.carpeta ? "ok" : "no");
   $("#s-car").textContent = E.carpeta ? "Carpeta: " + E.carpeta : "Carpeta: sin elegir";
   $("#s-car").title = E.carpeta || "";
-  $("#barra").hidden = !E.carpeta; $("#b-ruta-txt").textContent = E.carpeta || "";
+  $("#b-ruta-txt").textContent = E.carpeta || "ninguna carpeta elegida"; $("#b-abrir").hidden = $("#b-copiar").hidden = !E.carpeta;
+  { const o = $("#b-origen"); const propia = !!E.carpeta && !!propiaEj && E.carpeta === propiaEj; o.textContent = !E.carpeta ? "" : propia ? "tus archivos" : "ejemplo"; o.className = "tag" + (propia ? " ok" : ""); }
+  if (typeof pintarPasos === "function") pintarPasos();
   if (typeof pintarPendiente === "function") pintarPendiente();
   if (typeof pintarDatosEj === "function") pintarDatosEj();
 }
@@ -2387,16 +2410,38 @@ const OJO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 12S5.5 5 
 const botonVer = (a, aviso) => a.legible
   ? `<button type="button" class="ojo" data-ver="${esc(a.nombre)}" title="Leer «${esc(a.nombre)}»" aria-label="Ver el contenido de ${esc(a.nombre)}">${OJO}Ver</button>`
   : `<button type="button" class="ojo" disabled title="${esc(aviso || "Este tipo de archivo no se puede leer aquí")}" aria-label="No se puede ver ${esc(a.nombre)}">${OJO}Ver</button>`;
+const EXTSEL = {};
+const OCULTO = /^(_|asistente_carpeta|\.)/i;   // archivos internos del asistente: no se ofrecen como material de trabajo
+function vacioCarpeta(que) {
+  const n = (E.archivos || []).filter(a => !OCULTO.test(a.nombre)).length;
+  const botones = '<div class="row"><button class="btn sm red" type="button" data-ej-otra>Elegir otra carpeta</button><button class="btn sm" type="button" data-ej-ejemplo>Usar los correos de ejemplo</button></div>';
+  if (!E.carpeta) return `<div class="vacio"><b>Todavía no hay carpeta de trabajo.</b> Elige tu carpeta o usa los correos de ejemplo.${botones}</div>`;
+  const dice = que === "correos" ? `Esta carpeta no tiene correos${n ? ` (hay ${n} archivo(s), pero ninguno es un correo)` : " (está vacía)"}. Hacen falta archivos <b>.eml</b> o <b>.txt</b> con las líneas «De:» y «Asunto:».`
+    : `Esta carpeta no tiene archivos de texto que el modelo pueda leer${n ? ` (hay ${n}, de otro tipo)` : " (está vacía)"}. Sirven .txt, .eml, .md, .csv y .docx.`;
+  return `<div class="vacio"><b>${dice}</b> Elige otra carpeta o usa los correos de ejemplo.${botones}</div>`;
+}
+document.addEventListener("click", async e => {
+  try {
+    if (e.target.closest("[data-ej-otra]")) elegirCarpeta("entrada", "Carpeta de trabajo", fijarCarpetaTrabajo);
+    if (e.target.closest("[data-ej-ejemplo]")) { await ejemploEjercicios(); await refrescar(); }
+  } catch (err) { await dialogo("No se pudo", `<div class="note">${esc(err.message)}</div>`, [["Aceptar", true, "dark"]]); }
+});
+document.addEventListener("change", e => { const s = e.target.closest("[data-ext]"); if (s) { EXTSEL[s.dataset.ext] = s.value; pintarArchivos(); } });
 function pintarArchivos() {
-  const leg = E.archivos.filter(a => a.legible);
-  const lista = (id, filtro, marcados) => {
-    const fs = leg.filter(filtro);
+  const leg = E.archivos.filter(a => a.legible && !OCULTO.test(a.nombre));
+  const lista = (id, filtro, marcados, que) => {
+    const base = leg.filter(filtro), sel = $(id.replace("-files", "-ext"));
+    if (sel) { const exts = [...new Set(base.map(a => (a.nombre.match(/\.[^.]+$/) || [""])[0].toLowerCase()))].sort(); const act = EXTSEL[sel.dataset.ext] || "";
+      sel.innerHTML = '<option value="">Todos los tipos</option>' + exts.map(x => `<option value="${esc(x)}"${x === act ? " selected" : ""}>${esc(x || "sin extensión")}</option>`).join(""); sel.hidden = exts.length < 2; sel.previousElementSibling.hidden = exts.length < 2; }
+    const ext = sel ? (EXTSEL[sel.dataset.ext] || "") : "";
+    const fs = base.filter(a => !ext || a.nombre.toLowerCase().endsWith(ext));
     $(id).innerHTML = fs.length ? fs.map(a => `<label><input type="checkbox" value="${esc(a.nombre)}"${marcados(a) ? " checked" : ""}><span class="nom">${esc(a.nombre)}</span><em>${kb(a.bytes)}</em>${botonVer(a)}</label>`).join("")
-      : `<p class="hint" style="padding:10px 12px;margin:0">${E.carpeta ? "No hay archivos adecuados en la carpeta." : "Primero elige una carpeta en «Preparación»."}</p>`;
+      : vacioCarpeta(que);
   };
-  lista("#e1-files", a => true, (a) => a.nombre === (leg.find(x => x.correo) || {}).nombre);
-  lista("#e2-files", a => a.correo, a => true);
+  lista("#e1-files", a => true, (a) => a.nombre === (leg.find(x => x.correo) || {}).nombre, "archivos");
+  lista("#e2-files", a => a.correo, a => true, "correos");
   const ed = leg.filter(a => !a.nombre.startsWith("_"));
+  $("#e3-vacio").innerHTML = ed.length ? "" : vacioCarpeta("archivos");
   $("#e3-file").innerHTML = ed.map(a => `<option${a.nombre === "nota_reunion.txt" ? " selected" : ""}>${esc(a.nombre)}</option>`).join("") || "<option value=''>— sin archivos —</option>";
   $("#box-files").hidden = !E.carpeta;
   $("#prep-files").innerHTML = E.archivos.length ? E.archivos.map(a => `<div class="fila"><span class="nom">${esc(a.nombre)}</span><em>${kb(a.bytes)} · ${esc(a.modificado)}</em>${botonVer(a, a.bytes > 400000 ? "Archivo demasiado grande para leerlo aquí" : "Este tipo de archivo no se puede leer aquí (solo texto, .eml y .docx)")}</div>`).join("")
@@ -2465,11 +2510,19 @@ $("#mod").addEventListener("change", () => { modeloOk = false; falloConexion = "
 $("#url").addEventListener("input", () => { modeloOk = false; falloConexion = ""; pintarEstado(); });
 let ctxDatos = "", propiaEj = "";   // propiaEj: carpeta propia elegida para los ejercicios 1-4 ("" = carpeta de ejemplo)
 const esPorDefecto = p => /[\\/](ejemplo_[A-Za-z0-9_]+|ejercicio_correos)$/.test(p || "");
+/* Carpeta de trabajo única: la elegida en cualquier sitio (cabecera, Preparación, Mi tarea o un caso) es la de todos los ejercicios. */
+async function fijarCarpetaTrabajo(ruta) {
+  await estado();
+  propiaEj = E.carpeta || ruta; ctxDatos = "";
+  if (T && !T.propia) T.origen = "propia";
+  await refrescar(); if (typeof pintarDatosCaso === "function") pintarDatosCaso(); rellenarListas();
+}
 async function ejemploEjercicios() {
   const r = await api("/api/carpeta/ejemplo"); propiaEj = ""; ctxDatos = "ej";
   await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"}); await estado();
   return r;
 }
+$("#b-cambiar").onclick = () => elegirCarpeta("entrada", "Carpeta de trabajo", fijarCarpetaTrabajo);
 $("#b-ejemplo").onclick = async () => {
   try { const r = await ejemploEjercicios(); aviso("#car-msg", "ok", `<b>✓ Carpeta de ejemplo en uso.</b> Son correos ficticios: puedes experimentar sin riesgo. Ruta: <code>${esc(r.carpeta)}</code>`); }
   catch (e) { aviso("#car-msg", "", esc(e.message)); }
@@ -2575,11 +2628,36 @@ async function listo() {
   return true;
 }
 /* Estado de la conexión en los ejercicios: sin probar, fallida o correcta (discreta) */
+/* Indicador de pasos: 1 Carpeta · 2 Archivos · 3 Instrucción · 4 Resultado */
+const NOM_PASOS = ["Carpeta", "Archivos", "Instrucción", "Resultado"];
+function pintarPasos() {
+  const hay = s => { const el = $(s); return !!el && !!el.textContent.trim() && !el.querySelector(".hint:only-child"); };
+  const n = s => $$(s + " input:checked").length;
+  const c = !!(E && E.carpeta);
+  const est = {
+    e1: [c, n("#e1-files") > 0, !!$("#e1-q").value.trim(), hay("#e1-out")],
+    e2: [c, n("#e2-files") > 0, !!$("#e2-cat").value.trim(), hay("#e2-out")],
+    e3: [c, !!$("#e3-file").value, !!$("#e3-ins").value.trim(), hay("#e3-out")],
+    e4: [c, c && (E.archivos || []).length > 0, !!$("#e4-q").value.trim(), !!document.querySelector("#e4-chat .msg")],
+    tarea: [c, $("#t-tipo").value === "csv_filas" ? !!$("#t-csv").value : n("#t-files") > 0, !!$("#t-ins").value.trim(), hay("#t-out")]
+  };
+  $$("[data-pasos]").forEach(el => {
+    const f = est[el.dataset.pasos]; if (!f) return; const aqui = f.findIndex(x => !x);
+    el.innerHTML = NOM_PASOS.map((nom, i) => `<span class="p${f[i] ? " hecho" : ""}${i === aqui ? " aqui" : ""}">${f[i] ? "✓ " : ""}${i + 1} · ${nom}</span>`).join("");
+    el.setAttribute("aria-label", "Pasos: " + NOM_PASOS.map((nom, i) => `${i + 1} ${nom}${f[i] ? " hecho" : i === aqui ? " (ahora)" : ""}`).join(", "));
+  });
+}
+[["e1", ".lead"], ["e2", ".lead"], ["e3", ".lead"], ["e4", ".lead"]].forEach(([k, sel]) => document.querySelector(`section[data-p=${k}] ${sel}`).insertAdjacentHTML("afterend", `<div class="pasos" data-pasos="${k}" role="status"></div>`));
+$("#t-obj").insertAdjacentHTML("afterend", '<div class="pasos" data-pasos="tarea" role="status"></div>');
+["input", "change", "click"].forEach(ev => document.addEventListener(ev, () => setTimeout(pintarPasos, 0)));
+["#e1-out", "#e2-out", "#e3-out", "#e4-chat", "#t-out"].forEach(s => new MutationObserver(pintarPasos).observe($(s), {childList: true, subtree: true}));
 function pintarPendiente() {
   ["#e1-go", "#e2-go", "#e3-go", "#e4-go", "#t-go"].forEach(id => { const b = $(id); b.classList.toggle("pend", !modeloOk); b.title = modeloOk ? "" : "Antes hay que probar la conexión (Preparación)"; });
+  const modSel = ($("#mod").value || E.modelo || "").trim();
   const html = modeloOk ? `<div class="conok">✓ Conexión correcta · modelo ${esc(E.modelo || "")}</div>`
     : falloConexion ? `<div class="note warn" role="status"><b>La conexión con el modelo ha fallado.</b> ${esc(falloConexion)} <button type="button" class="btn sm" data-pc>Probar de nuevo</button></div>`
-    : '<div class="note warn" role="status"><b>Pendiente:</b> la conexión con el modelo todavía no está comprobada. <button type="button" class="btn sm" data-pc>Probar conexión ahora</button></div>';
+    : !modSel ? '<div class="note warn" role="status"><b>Falta elegir el modelo.</b> Ve a <em>Preparación</em>, pulsa «Detectar servidores locales» y elige uno. <button type="button" class="btn sm" data-pc>Ir a Preparación</button></div>'
+    : `<div class="note warn" role="status"><b>Falta probar el modelo «${esc(modSel)}».</b> Hay que comprobar una vez que responde (también tras cambiar de modelo o de programa). <button type="button" class="btn sm" data-pc>Probar conexión ahora</button></div>`;
   $$(".cn").forEach(x => { x.innerHTML = html; });
 }
 ['e1', 'e2', 'e3', 'e4'].forEach(k => {
@@ -2719,6 +2797,8 @@ async function guardarConConfirmacion(nombre, contenido, motivo) {
 }
 
 /* ---------- ejercicio 2 ---------- */
+$("#e1-all").onclick = () => $$("#e1-files input").forEach((x, i) => { x.checked = i < 5; pintarPasos(); });
+$("#e1-none").onclick = () => { $$("#e1-files input").forEach(x => x.checked = false); pintarPasos(); };
 $("#e2-all").onclick = () => $$("#e2-files input").forEach(x => x.checked = true);
 $("#e2-none").onclick = () => $$("#e2-files input").forEach(x => x.checked = false);
 $("#e2-stop").onclick = () => { parar = true; $("#e2-st").textContent = "Deteniendo al terminar el correo actual…"; };
@@ -2887,7 +2967,7 @@ $("#aj-reset").onclick = () => { ajValores = {}; AJ.forEach(a => ajValores[a[0]]
 $("#prov").addEventListener("change", avisoAjustes);
 
 /* ---------- carpetas por función ---------- */
-const ROLES = [["entrada", "Entrada", "Los archivos que se procesan (inputs)."], ["contexto", "Contexto (opcional)", "Material de referencia: políticas, glosarios, plantillas, criterios."], ["salida", "Salida (opcional)", "Dónde se guardan los resultados. Si no elige una, se usa la de entrada."]];
+const ROLES = [["entrada", "Entrada · carpeta de trabajo", "Los archivos que se procesan. Es la misma carpeta de trabajo de la cabecera y de los ejercicios."], ["contexto", "Contexto (opcional)", "Material de referencia: políticas, glosarios, plantillas, criterios."], ["salida", "Salida (opcional)", "Dónde se guardan los resultados. Si no elige una, se usa la de entrada."]];
 function pintarCarpetas() {
   const val = {entrada: E.carpeta, contexto: E.contexto, salida: E.salida};
   $("#t-carpetas").innerHTML = ROLES.map(([r, nom, ayuda]) => cajaCarpeta(r, nom, ayuda, val[r])).join("");
@@ -2901,8 +2981,7 @@ document.addEventListener("click", async e => {
     if (el) {
       const rol = el.dataset.elegir, enPrep = !$('section[data-p="prep"]').hidden;
       elegirCarpeta(rol, el.dataset.nom || "", async ruta => {
-        if (enPrep) { propiaEj = ruta; ctxDatos = "ej"; aviso("#car-msg", "ok", `<b>✓ Carpeta elegida.</b> Los ejercicios 1 a 4 usarán tus archivos: <code>${esc(ruta)}</code>`); }
-        else if (T && !T.propia) { T.origen = "propia"; await estado(); pintarDatosCaso(); }
+        if (rol === "entrada") { await fijarCarpetaTrabajo(ruta); if (enPrep) { ctxDatos = "ej"; aviso("#car-msg", "ok", `<b>✓ Carpeta de trabajo elegida.</b> Los ejercicios, los casos y «Mi tarea» usarán tus archivos: <code>${esc(ruta)}</code>`); } }
         else { await estado(); pintarDatosCaso(); }
       });
     }
@@ -2937,18 +3016,23 @@ function abrirCaso(id) {
   rellenarTarea(); irA("tarea"); aplicarDatosCaso();
 }
 /* Al abrir un caso: sus datos de ejemplo se preparan solos. Una tarea propia exige elegir los datos (o recupera los guardados). */
-async function aplicarDatosCaso() {
+async function aplicarDatosCaso(forzarEjemplo) {
   if (!T) return;
   try {
     if (T.propia) {
       const c = T.carpetas || ((CAT.casos.find(x => x.id === T.id) || {}).carpetas);
       await api("/api/carpeta/quitar", {rol: "entrada"}); await api("/api/carpeta/quitar", {rol: "contexto"}); await api("/api/carpeta/quitar", {rol: "salida"});
       ctxDatos = "propia:" + (T.id || "nueva");
-      if (c) await usarCarpetasGuardadas(c); else await estado();
+      if (c) await usarCarpetasGuardadas(c);
+      else if (propiaEj) { try { await api("/api/carpeta", {rol: "entrada", ruta: propiaEj}); } catch (e) { propiaEj = ""; } await estado(); }
+      else await estado();
       T.origen = "libre";
     } else if (T.ejemplo && T.ejemplo.tiene !== false) {
       await api("/api/carpeta/quitar", {rol: "salida"});
-      await api("/api/caso/ejemplo", {id: T.id}); ctxDatos = "caso:" + T.id; T.origen = "ejemplo";
+      if (propiaEj && !forzarEjemplo) {   // hay carpeta de trabajo propia: los casos parten de ella
+        try { await api("/api/carpeta", {rol: "entrada", ruta: propiaEj}); ctxDatos = "caso:" + T.id; T.origen = "propia"; }
+        catch (e) { propiaEj = ""; await api("/api/caso/ejemplo", {id: T.id}); ctxDatos = "caso:" + T.id; T.origen = "ejemplo"; }
+      } else { await api("/api/caso/ejemplo", {id: T.id}); ctxDatos = "caso:" + T.id; T.origen = "ejemplo"; }
       if (T.skill_incluida) { T.skill = T.skill_incluida; pintarSkill(); }
       await estado();
     } else { ctxDatos = "caso:" + T.id; T.origen = "libre"; }
@@ -2970,7 +3054,7 @@ function pintarDatosCaso() {
   const origen = T.propia ? (E.carpeta ? "propia" : "libre") : (T.origen || "libre");
   const tieneEj = !T.propia && T.ejemplo && T.ejemplo.tiene !== false;
   if (origen === "ejemplo") el.innerHTML = `<div class="datos ej"><b>✓ Datos de este caso: ejemplo ficticio, ya preparado.</b> Se usa solo, no tienes que elegir nada. Carpeta: <code>${esc(E.carpeta || "")}</code>. Si quieres probar con <b>tus propios datos</b>, elige tu carpeta de entrada más abajo.</div>`;
-  else if (origen === "propia") el.innerHTML = `<div class="datos propia"><b>Datos en uso: tu carpeta</b> <code>${esc(E.carpeta || "")}</code>.${tieneEj ? " Para volver a los datos de ejemplo de este caso, pulsa el botón de abajo." : ""}</div>`;
+  else if (origen === "propia") el.innerHTML = `<div class="datos propia"><b>Datos en uso: tu carpeta de trabajo</b> <code>${esc(E.carpeta || "")}</code>. Es la misma que ves arriba y que usan los ejercicios; puedes cambiarla con «Cambiar» o «Elegir carpeta…».${tieneEj ? " Para usar solo en este caso sus datos de ejemplo, pulsa el botón de abajo." : ""}</div>`;
   else el.innerHTML = `<div class="datos libre"><b>Antes de empezar, elige tus datos.</b> ${T.propia ? "Esta tarea es tuya y no trae datos de ejemplo: elige abajo la carpeta de entrada (los archivos que se procesan)." : "Este caso no trae datos de ejemplo: elige abajo la carpeta de entrada."}</div>`;
   el.insertAdjacentHTML("beforeend", formatoEsperado());
   $("#t-ejemplo").hidden = !(tieneEj && origen === "propia");
@@ -3012,7 +3096,7 @@ function rellenarListas() {
 }
 $("#t-all").onclick = () => $$("#t-files input").forEach(x => x.checked = true);
 $("#t-none").onclick = () => $$("#t-files input").forEach(x => x.checked = false);
-$("#t-ejemplo").onclick = async () => { $("#t-ejemplo-st").textContent = ""; await aplicarDatosCaso(); };
+$("#t-ejemplo").onclick = async () => { $("#t-ejemplo-st").textContent = ""; await aplicarDatosCaso(true); };
 /* skill */
 function pintarSkill() {
   $("#t-skill-q").hidden = !T.skill;
@@ -3177,11 +3261,13 @@ def main():
             else:
                 print("Aviso:", msg)
     servidor = None
+    ocupados = []
     for puerto in PUERTOS:
         try:
-            servidor = ThreadingHTTPServer((HOST, puerto), Manejador)
+            servidor = ServidorExclusivo((HOST, puerto), Manejador)
             break
         except OSError:
+            ocupados.append(puerto)
             continue
     if not servidor:
         print("No hay ningún puerto libre entre 8765 y 8775. ¿Tienes ya abierto el asistente en otra ventana?")
@@ -3197,6 +3283,10 @@ def main():
     print("  Si esta versión no coincide con la de la web, descarga el asistente de nuevo")
     print("  y borra el archivo antiguo (también «asistente_carpeta (1).py»).")
     print(linea)
+    if ocupados:
+        print(f"  AVISO: el puerto {ocupados[0]} ya estaba ocupado, casi seguro por OTRO asistente que sigue abierto")
+        print("  (quizá una versión antigua). Ciérralo (cierra su ventana negra) para no confundirte de página.")
+        print()
     print(f"  Abre en el navegador:  {direccion}")
     print("  (Se abrirá solo en unos segundos.)")
     print()
