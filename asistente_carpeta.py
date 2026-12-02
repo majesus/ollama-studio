@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión 1.3, diciembre de 2026)
-Ejercicios de «BibliometR.LLM Studio»: https://majesus.github.io/ollama-studio/
+OLLAMA-STUDIO · ASISTENTE DE CARPETA  (versión 1.3.1, diciembre de 2026)
+Ejercicios de «Ollama-Studio»: https://majesus.github.io/ollama-studio/
 
 Qué hace
   Abre en tu navegador una página (http://127.0.0.1:8765) desde la que un modelo
@@ -57,7 +57,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.3"
+VERSION = "1.3.1"
 FECHA_VERSION = "2 de diciembre de 2026"
 URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
 
@@ -1922,7 +1922,7 @@ class Manejador(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------------------
 PAGINA = r"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Asistente de carpeta · BibliometR.LLM Studio</title>
+<title>Asistente de carpeta · Ollama-Studio</title>
 <style>
 :root{--red:#FF2E00;--ink:#111;--paper:#f4f4f4;--white:#fff;--g100:#f4f4f4;--g200:#e5e5e5;--g300:#d4d4d4;--g500:#6b6b6b;--g700:#404040;
 --ok:#1e7a46;--warn:#b45309;--sans:"Helvetica Neue",Helvetica,Arial,"Segoe UI",system-ui,sans-serif;--mono:"Cascadia Mono",Consolas,Menlo,monospace}
@@ -1955,6 +1955,7 @@ h2{font:900 17px var(--sans);text-transform:uppercase;margin:26px 0 8px}
 [hidden]{display:none!important}
 .conok{font-size:13px;color:var(--ok);margin:8px 0;font-weight:700}
 .note{border-left:5px solid var(--red);background:rgba(255,46,0,.07);padding:12px 14px;margin:12px 0;font-size:15px}
+.integ{max-width:1400px;margin:18px auto 28px;padding:12px 18px;border-top:3px solid var(--ink,#111);font-size:13.5px;line-height:1.5;color:#444}.integ p{margin:0}.integ a{color:inherit;font-weight:700}
 .note.ok{border-color:var(--ok);background:rgba(30,122,70,.09)}.note.warn{border-color:var(--warn);background:rgba(180,83,9,.09)}
 .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:#fff;padding:10px 16px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.07em;min-height:42px}
 .btn:hover{background:var(--ink);color:#fff}.btn.red{background:var(--red);border-color:var(--red);color:#fff}.btn.red:hover{background:var(--ink);border-color:var(--ink)}
@@ -2050,7 +2051,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <header>
-  <div class="brand"><div class="logo">R</div><div><small>BibliometR.LLM Studio · IA local</small><b>Asistente de carpeta</b></div></div>
+  <div class="brand"><div class="logo">O</div><div><small>Ollama-Studio · IA local</small><b>Asistente de carpeta</b></div></div>
   <div class="est">
     <div title="Modelo"><i class="dot" id="d-mod"></i><span id="s-mod">Modelo: sin elegir</span></div>
     <div title="Carpeta"><i class="dot" id="d-car"></i><span id="s-car">Carpeta: sin elegir</span></div>
@@ -2280,6 +2281,7 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <div class="out" id="reg-out" style="margin-top:12px"></div>
 </section>
 </main></div>
+<footer class="integ"><p><b>Uso responsable de la IA.</b> Ollama-Studio asiste el trabajo; no sustituye el criterio profesional. Verifique todo resultado antes de utilizarlo, declare el uso de IA cuando corresponda, no trate datos personales sin base legal, contraste citas y cifras con la fuente original y recuerde que los modelos locales, más pequeños, se equivocan e inventan con más frecuencia. <a href="https://github.com/majesus/ollama-studio/blob/main/INTEGRIDAD_ACADEMICA.md" target="_blank" rel="noopener noreferrer">Aviso completo de integridad y uso responsable</a>.</p></footer>
 
 <dialog id="viewer"><div class="dh" id="v-h"></div><div class="db"><p class="hint" id="v-m" style="margin-top:0"></p><pre id="v-t"></pre></div><div class="df"><button class="btn" type="button" id="v-cerrar">Cerrar</button></div></dialog>
 <dialog id="nav-carp"><div class="dh" id="nc-h">Elegir carpeta</div><div class="db">
@@ -3188,7 +3190,7 @@ def main():
     direccion = f"http://{HOST}:{servidor.server_address[1]}/"
     linea = "=" * 66
     print(linea)
-    print(f"  BIBLIOMETR.LLM STUDIO · ASISTENTE DE CARPETA  (versión {VERSION}, Python {sys.version.split()[0]})")
+    print(f"  OLLAMA-STUDIO · ASISTENTE DE CARPETA  (versión {VERSION}, Python {sys.version.split()[0]})")
     print(linea)
     print(f"  Versión {VERSION} · {FECHA_VERSION} · huella {huella_archivo()[:12]}")
     print(f"  Archivo en uso: {Path(__file__).resolve()}")
