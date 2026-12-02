@@ -3,3 +3,9 @@ resultados_bibliometricos.csv
 *.Rhistory
 .Rproj.user/
 .DS_Store
+ejercicio_correos/
+asistente_carpeta_config.json
+resumen_correos*.csv
+_copias_seguridad/
+_registro_asistente.txt
+__pycache__/
