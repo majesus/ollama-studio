@@ -1,5 +1,5 @@
 _mall_cache/
-resultados_bibliometricos.csv
+resultados.csv
 *.Rhistory
 .Rproj.user/
 .DS_Store
