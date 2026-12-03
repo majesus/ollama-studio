@@ -59,8 +59,8 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.6"
-FECHA_VERSION = "2 de diciembre de 2026"
+VERSION = "1.7"
+FECHA_VERSION = "3 de diciembre de 2026"
 URL_VERSION = "https://majesus.github.io/ollama-studio/version.json"
 
 
@@ -3223,6 +3223,10 @@ th{background:var(--ink);color:#fff;font:700 11px var(--mono);text-transform:upp
 dialog{border:2px solid var(--ink);padding:0;max-width:620px;width:calc(100% - 32px)}
 dialog::backdrop{background:rgba(0,0,0,.6)}
 dialog .dh{background:var(--ink);color:#fff;padding:12px 16px;font:900 15px var(--sans);text-transform:uppercase}
+#rapidez{max-width:820px}#rapidez .db{max-height:calc(100vh - 160px);overflow:auto;font-size:15px;line-height:1.55}
+.rap-pasos{padding-left:22px;margin:10px 0}.rap-pasos>li{margin:0 0 12px;padding-left:4px}
+.cmd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 8px}.cmd code{background:#111;color:#f2f2f2;border-color:#111;padding:6px 10px;font-size:14px;word-break:break-all}
+.rap-h3{margin:18px 0 6px;font:900 15px var(--sans);text-transform:uppercase}.rap-tab td{font-size:14px}.rap-tab code{white-space:nowrap}.rap-tab .btn.sm{min-height:30px;padding:3px 8px;margin:2px 0}
 dialog .db{padding:16px}dialog .df{padding:12px 16px;border-top:1px solid var(--g300);display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .hint{font-size:14px;color:var(--g500)}
 .barra{background:#fff;border-bottom:1px solid var(--ink);padding:8px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -3332,7 +3336,9 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
         <li><b>Antivirus, cortafuegos o VPN:</b> a veces bloquean conexiones locales; prueba a pausarlos un momento. Este asistente ignora los proxies al hablar con el modelo.</li>
         <li><b>Detectar encuentra el programa pero «Probar conexión» falla:</b> casi siempre es que el modelo elegido no está descargado o el equipo no tiene memoria suficiente; prueba con <code>llama3.2:3b</code>.</li></ul>
     </details>
-    <p class="hint">Recomendado para clase: <code>qwen2.5:7b</code> (8 GB de RAM o más) o <code>llama3.2:3b</code> (equipos modestos). En Ollama se descargan con <code>ollama pull qwen2.5:7b</code>.</p>
+    <p class="hint">Recomendado para clase: <code>qwen2.5:7b</code> si tu equipo tiene tarjeta gráfica (GPU) con memoria suficiente; <code>llama3.2:3b</code> o <code>qwen2.5:1.5b</code> si no la tiene o es modesta. En Ollama se descargan con <code>ollama pull</code> y el nombre del modelo.</p>
+    <div class="note rapidez"><b>¿Va lento o «se queda pensando»?</b> La primera petición es la más lenta porque Ollama tiene que cargar el modelo en memoria. Precargarlo en una terminal y elegir un modelo pequeño lo resuelve en la mayoría de equipos.
+      <div class="row" style="margin-top:8px"><button type="button" class="btn red sm" id="b-rapidez" aria-haspopup="dialog">Cómo ganar rapidez · paso a paso</button></div></div>
   </div>
 
   <div class="box paso"><h3>2 · ¿Con qué datos trabajan los ejercicios 1 a 4?</h3>
@@ -3515,6 +3521,51 @@ nav button{white-space:nowrap;border-left:0;border-bottom:5px solid transparent;
   <div class="lista" id="nc-lista" role="list"></div><div id="nc-msg"></div></div>
   <div class="df"><button class="btn" type="button" id="nc-cancel">Cancelar</button><button class="btn red" type="button" id="nc-ok" disabled>Elegir esta carpeta</button></div></dialog>
 <dialog id="dlg"><div class="dh" id="dlg-h"></div><div class="db" id="dlg-b"></div><div class="df" id="dlg-f"></div></dialog>
+<dialog id="rapidez" aria-labelledby="rap-h"><div class="dh" id="rap-h">Cómo ganar rapidez con Ollama</div><div class="db">
+  <p style="margin-top:0">La primera petición es la más lenta: Ollama tiene que <b>copiar el modelo del disco a la memoria</b>, y eso puede llevar desde unos segundos hasta más de un minuto. Mientras tanto, el asistente parece «pensando». Si precargas el modelo en una terminal, esa espera ocurre <b>antes</b> de empezar y además compruebas que el modelo responde.</p>
+  <div class="note warn" style="font-size:14.5px"><b>Qué gana y qué no.</b> Precargar elimina la <b>carga en frío</b> de la primera petición; <b>no</b> hace que el modelo escriba más deprisa. La velocidad de escritura depende del <b>tamaño del modelo</b> y de tu equipo: sin tarjeta gráfica (GPU), lo que más se nota es elegir un modelo pequeño (tabla de abajo).</div>
+  <p class="hint" id="rap-mod" role="status"></p>
+  <ol class="rap-pasos">
+    <li><b>Abre Ollama.</b> En Windows, búscalo en el menú Inicio; su icono aparece junto al reloj. En macOS, ábrelo desde Aplicaciones.</li>
+    <li><b>Abre una terminal.</b> En Windows, pulsa la tecla Windows, escribe <em>PowerShell</em> (o <em>Terminal</em>) y pulsa Intro. En macOS, pulsa Cmd + Espacio, escribe <em>Terminal</em> y pulsa Intro.</li>
+    <li><b>Mira qué modelos tienes.</b> Escribe este comando y pulsa Intro:
+      <div class="cmd"><code>ollama list</code><button type="button" class="btn sm" data-cmdcp aria-label="Copiar el comando ollama list">Copiar</button></div>
+      Si el modelo no aparece, descárgalo (solo la primera vez):
+      <div class="cmd"><code data-rm="pull">ollama pull qwen2.5:1.5b</code><button type="button" class="btn sm" data-cmdcp aria-label="Copiar el comando de descarga">Copiar</button></div></li>
+    <li><b>Precarga el modelo.</b> Ejecuta:
+      <div class="cmd"><code data-rm="run">ollama run qwen2.5:1.5b</code><button type="button" class="btn sm" data-cmdcp aria-label="Copiar el comando de precarga">Copiar</button></div>
+      Espera a que aparezca <code>&gt;&gt;&gt; Send a message</code>, escribe <em>hola</em> y pulsa Intro. Si contesta, el modelo ya está en memoria. <b>Deja esa ventana abierta.</b><br>
+      <b>Importante:</b> usa <b>exactamente el mismo nombre</b> que elegiste en «Modelo». Si precargas otro, Ollama tendrá que cargar un segundo modelo y ocupará el doble de memoria.</li>
+    <li><b>Vuelve aquí</b>, pulsa <b>Probar conexión</b> y empieza el ejercicio. La primera respuesta llegará mucho antes.</li>
+    <li><b>Comprueba dónde se ejecuta</b> (opcional, muy útil si va lento):
+      <div class="cmd"><code>ollama ps</code><button type="button" class="btn sm" data-cmdcp aria-label="Copiar el comando ollama ps">Copiar</button></div>
+      Mira la columna <code>PROCESSOR</code>: <b>100% GPU</b> significa que usa la tarjeta gráfica (lo más rápido); <b>100% CPU</b>, que trabaja solo con el procesador (usa un modelo pequeño); algo como <b>48%/52% CPU/GPU</b>, que el modelo no cabe entero en la tarjeta (prueba uno más pequeño). La columna <code>UNTIL</code> indica cuándo lo retirará de la memoria.</li>
+  </ol>
+  <h3 class="rap-h3">¿Qué modelo usar para probar?</h3>
+  <div class="tw" style="max-height:none"><table class="rap-tab"><caption class="hint" style="text-align:left;caption-side:bottom;padding-top:6px">Tamaños de descarga de la biblioteca de Ollama, consultados el 3 de diciembre de 2026. Las indicaciones de memoria son orientativas: el modelo necesita algo más que su tamaño de descarga, y el sistema y el navegador también consumen.</caption>
+    <thead><tr><th scope="col">Tu equipo</th><th scope="col">Modelo</th><th scope="col">Descarga</th><th scope="col">Comentario</th></tr></thead>
+    <tbody>
+      <tr><td>Solo quieres comprobar que todo funciona, o el equipo es muy modesto</td><td><code>qwen2.5:0.5b</code> <button type="button" class="btn sm" data-cpm="qwen2.5:0.5b" aria-label="Copiar ollama run qwen2.5:0.5b">Copiar</button></td><td>398 MB</td><td>Muy rápido, pero sus respuestas son pobres: úsalo solo para verificar el circuito.</td></tr>
+      <tr><td>Sin GPU y unos 8 GB de RAM</td><td><code>qwen2.5:1.5b</code> <button type="button" class="btn sm" data-cpm="qwen2.5:1.5b" aria-label="Copiar ollama run qwen2.5:1.5b">Copiar</button></td><td>986 MB</td><td><b>Recomendado para empezar sin GPU.</b></td></tr>
+      <tr><td>Sin GPU y unos 8 GB de RAM (alternativa)</td><td><code>llama3.2:1b</code> <button type="button" class="btn sm" data-cpm="llama3.2:1b" aria-label="Copiar ollama run llama3.2:1b">Copiar</button></td><td>1,3 GB</td><td>Alternativa de tamaño parecido.</td></tr>
+      <tr><td>Sin GPU y 16 GB de RAM, o GPU modesta</td><td><code>llama3.2:3b</code> <button type="button" class="btn sm" data-cpm="llama3.2:3b" aria-label="Copiar ollama run llama3.2:3b">Copiar</button><br><code>qwen2.5:3b</code> <button type="button" class="btn sm" data-cpm="qwen2.5:3b" aria-label="Copiar ollama run qwen2.5:3b">Copiar</button></td><td>2,0 GB<br>1,9 GB</td><td>Buen equilibrio entre rapidez y calidad.</td></tr>
+      <tr><td>GPU con 8 GB o más, o Mac con chip M y 16 GB</td><td><code>qwen2.5:7b</code> <button type="button" class="btn sm" data-cpm="qwen2.5:7b" aria-label="Copiar ollama run qwen2.5:7b">Copiar</button></td><td>4,7 GB</td><td>Mejor calidad. Sin GPU suele ser lento.</td></tr>
+    </tbody></table></div>
+  <p class="hint">Después de descargar un modelo nuevo, pulsa <b>Ver modelos</b> en Preparación y elígelo en «Modelo». Todos los de la tabla admiten herramientas, que usa el ejercicio 4.</p>
+  <details class="ayuda"><summary>Hice una pausa y vuelve a tardar: ¿por qué?</summary>
+    <p>Por defecto, Ollama retira el modelo de la memoria tras <b>5 minutos sin uso</b>. Basta con repetir el paso 4 (o escribir cualquier frase en la ventana de <code>ollama run</code>).</p>
+    <p><b>Opcional, para usuarios avanzados:</b> puedes pedir a Ollama que lo mantenga más tiempo, por ejemplo 30 minutos. A cambio, esa memoria queda ocupada.</p>
+    <p>Windows (PowerShell); después cierra Ollama desde su icono junto al reloj (<em>Quit</em>) y ábrelo de nuevo:</p>
+    <div class="cmd"><code>setx OLLAMA_KEEP_ALIVE 30m</code><button type="button" class="btn sm" data-cmdcp aria-label="Copiar el comando setx OLLAMA_KEEP_ALIVE 30m">Copiar</button></div>
+    <p>macOS (Terminal); después cierra Ollama y ábrelo de nuevo:</p>
+    <div class="cmd"><code>launchctl setenv OLLAMA_KEEP_ALIVE 30m</code><button type="button" class="btn sm" data-cmdcp aria-label="Copiar el comando launchctl setenv OLLAMA_KEEP_ALIVE 30m">Copiar</button></div>
+    <p>Para volver al comportamiento normal, repite el comando con <code>5m</code> en lugar de <code>30m</code>.</p>
+  </details>
+  <details class="ayuda"><summary>Uso LM Studio, Msty o Jan</summary>
+    <p>La idea es la misma: <b>carga el modelo en el programa antes de empezar</b> (en LM Studio, elígelo arriba y espera a que termine de cargar) y elige versiones pequeñas (1B a 3B) si no tienes GPU. Los comandos de esta ventana son solo para Ollama.</p>
+  </details>
+  <p class="hint" style="margin-bottom:0">Si aun así una respuesta tarda más de 2 o 3 minutos, cambia a un modelo más pequeño o trabaja con menos archivos a la vez. El asistente espera hasta 7 minutos antes de dar la petición por fallida.</p>
+</div><div class="df"><button class="btn dark" type="button" id="rap-cerrar" autofocus>Cerrar</button></div></dialog>
 
 <script>
 "use strict";
@@ -3553,8 +3604,8 @@ async function buscarVersion() {
 function aviso(el, tipo, html) { $(el).innerHTML = html ? `<div class="note ${tipo}">${html}</div>` : ""; }
 function ocupado(btn, st, on, txt) {
   $(btn).disabled = on;
-  if (st) $(st).innerHTML = on ? `<span class="spin"></span> ${txt || "El modelo está trabajando…"} <span class="t"></span>` : "";
-  if (on && st) { const t0 = Date.now(); const iv = setInterval(() => { const b = $(btn), el = $(st + " .t"); if (!b || !b.disabled || !el) return clearInterval(iv); el.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000); }
+  if (st) $(st).innerHTML = on ? `<span class="spin"></span> ${txt || "El modelo está trabajando…"} <span class="t"></span> <button type="button" class="btn sm" data-rap hidden>¿Tarda mucho? Cómo ganar rapidez</button>` : "";
+  if (on && st) { const t0 = Date.now(); const iv = setInterval(() => { const b = $(btn), el = $(st + " .t"); if (!b || !b.disabled || !el) return clearInterval(iv); const sg = Math.round((Date.now() - t0) / 1000); el.textContent = sg + " s"; const r = $(st + " [data-rap]"); if (r && sg >= 40) r.hidden = false; }, 1000); }
 }
 function dialogo(titulo, cuerpo, botones, valor) {
   return new Promise(res => {
@@ -3664,6 +3715,24 @@ async function verArchivo(nombre) {
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-ver]"); if (b) { e.preventDefault(); e.stopPropagation(); verArchivo(b.dataset.ver); } });
 $("#v-cerrar").onclick = () => $("#viewer").close();
+/* ---------- ventana «Cómo ganar rapidez» (1.7) ---------- */
+function abrirRapidez() {
+  const prov = ($("#prov") && $("#prov").value || "").toLowerCase(), m = ($("#mod") && $("#mod").value || "").trim();
+  const esOllama = !prov || prov === "ollama" || (prov === "otro" && /:1143[45]\//.test($("#url").value || ""));
+  const usar = m && esOllama && /^[A-Za-z0-9._:\/-]+$/.test(m) ? m : "qwen2.5:1.5b";
+  $$("#rapidez [data-rm]").forEach(c => { c.textContent = "ollama " + c.dataset.rm + " " + usar; });
+  $("#rap-mod").innerHTML = m && esOllama ? `Los comandos de los pasos 3 y 4 usan el modelo que tienes elegido ahora: <code>${esc(m)}</code>.`
+    : m ? "Tu programa no es Ollama: lee el último apartado de esta ventana. Los comandos son solo para Ollama."
+    : "Aún no has elegido modelo: los comandos usan <code>qwen2.5:1.5b</code> como ejemplo. Cámbialo por el que elijas.";
+  const d = $("#rapidez"); if (!d.open) d.showModal(); d.querySelector(".db").scrollTop = 0;
+}
+$("#b-rapidez").onclick = abrirRapidez;
+$("#rap-cerrar").onclick = () => $("#rapidez").close();
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-cmdcp]"); if (b) { const c = b.parentElement.querySelector("code"); if (c) copiarTexto(c.textContent, b); return; }
+  const m = e.target.closest("[data-cpm]"); if (m) { copiarTexto("ollama run " + m.dataset.cpm, m); return; }
+  if (e.target.closest("[data-rap]")) abrirRapidez();
+});
 $("#e3-ver").onclick = () => { const n = $("#e3-file").value; if (n) verArchivo(n); else alert("No hay ningún archivo seleccionado."); };
 async function refrescar() { const r = await api("/api/archivos"); E.archivos = r.archivos; pintarArchivos(); }
 
@@ -3708,7 +3777,7 @@ async function probarConexion() {
   try {
     await api("/api/configurar", {proveedor: $("#prov").value, url: $("#url").value, modelo: $("#mod").value});
     const r = await api("/api/probar"); modeloOk = true; falloConexion = ""; ok = true; await estado();
-    aviso("#test-msg", "ok", `<b>✓ Conexión correcta.</b> El modelo respondió «${esc(r.respuesta)}» en ${r.segundos} s.`);
+    aviso("#test-msg", "ok", `<b>✓ Conexión correcta.</b> El modelo respondió «${esc(r.respuesta)}» en ${r.segundos} s.` + (Number(r.segundos) >= 15 ? ` Ha tardado bastante: <button type="button" class="btn sm" data-rap>Cómo ganar rapidez</button>` : ""));
   } catch (e) { modeloOk = false; falloConexion = e.message; await estado(); aviso("#test-msg", "", esc(e.message)); }
   ocupado("#b-test", null, false);
   return ok;
